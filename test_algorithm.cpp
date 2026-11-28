@@ -6,8 +6,10 @@
 #include "SaveManager.h"
 #include "GameSettings.h"
 #include "ScoreManager.h"
+#include "ReplayManager.h"
 
 #include <cstdlib>
+#include <direct.h>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -309,6 +311,57 @@ int main() {
         std::remove(file.c_str());
     }
     std::cout << "  [15/15] 排行榜排序/截断/持久化测试完成\n";
+
+    // 16) 录制回放：录制三轮 → 保存 → 加载 → 数据一致性 + 回放展示
+    {
+        ReplayRecorder rec;
+        rec.begin("replay_player", 0, 21, true, 10);
+        // 模拟三轮：每轮发牌、记录
+        Deck d = makeSequentialDeck(21);
+        for (int r = 1; r <= 3; ++r) {
+            Deck cols[3];
+            d.dealIntoColumns(cols);
+            rec.addStep(r, cols, (r % 3) + 1, d);
+        }
+        ReplayRecord record = rec.finish(true);
+        CHECK(record.steps.size() == 3);
+        CHECK(record.playerName == "replay_player" && record.deckSize == 21);
+        CHECK(record.finalIndex == 10 && record.guessedRight);
+
+        // 保存到独立目录
+        ReplayManager rm("replays_test");
+        std::string file;
+        CHECK(rm.save(record, &file));
+        CHECK(!file.empty());
+
+        ReplayRecord loaded;
+        CHECK(rm.load(file, loaded));
+        CHECK(loaded.steps.size() == 3);
+        CHECK(loaded.playerName == "replay_player" && loaded.finalIndex == 10);
+        // 逐轮比对牌面数据
+        for (size_t i = 0; i < loaded.steps.size(); ++i) {
+            CHECK(loaded.steps[i].round == record.steps[i].round);
+            CHECK(loaded.steps[i].selected == record.steps[i].selected);
+            for (int c = 0; c < 3; ++c) {
+                CHECK(loaded.steps[i].columns[c].size() == record.steps[i].columns[c].size());
+                for (int k = 0; k < record.steps[i].columns[c].size(); ++k) {
+                    CHECK(loaded.steps[i].columns[c].at(k).number() ==
+                          record.steps[i].columns[c].at(k).number());
+                }
+            }
+            CHECK(loaded.steps[i].deckAfter.size() == 21);
+        }
+        // 文件列表与非空校验
+        CHECK(!rm.list().empty());
+        // 回放展示（空输入流，每步不等待实际输入）
+        std::istringstream emptyIn("\n\n\n");
+        rm.playback(loaded, emptyIn, false, false);
+
+        // 清理测试文件
+        std::remove(file.c_str());
+        rmdir("replays_test");
+    }
+    std::cout << "  [16/16] 录制回放持久化与数据一致性测试完成\n";
 
     if (g_failures == 0) {
         std::cout << "\n结果：全部通过 ✅\n";

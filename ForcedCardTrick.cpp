@@ -8,6 +8,7 @@
 #include "Deck.h"
 #include "GameSettings.h"
 #include "ConsoleUtil.h"
+#include "ReplayManager.h"
 
 namespace {
 
@@ -122,6 +123,9 @@ void ForcedCardTrick::play(MagicContext& ctx) {
             return;
         }
         forceRebuild(ctx.deck, columns, selected - 1, kForcedNumber);
+        if (ctx.recorder != NULL) {
+            ctx.recorder->addStep(ctx.round, columns, selected, ctx.deck);
+        }
         std::cout << "  [整理中] 按你的选择重新收牌完成。\n";
     }
 

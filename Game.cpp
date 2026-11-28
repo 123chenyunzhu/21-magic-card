@@ -22,7 +22,7 @@ std::unique_ptr<MagicTrick> makeTrick(int type) {
 
 void printHeader() {
     std::cout << "\n==================================================\n";
-    std::cout << "       C++ 扑克牌魔术系统  ·  阶段三\n";
+    std::cout << "       C++ 扑克牌魔术系统  ·  阶段四\n";
     std::cout << "==================================================\n";
 }
 
@@ -30,7 +30,8 @@ void printHeader() {
 
 Game::Game()
     : saveManager_("saves"), scoreManager_("ranking.txt"),
-      trickType_(0), score_(0), showFaces_(true) {}
+      replayManager_("replays"), trickType_(0), score_(0),
+      showFaces_(true), wantReplay_(false) {}
 
 int Game::readInt(int minVal, int maxVal) {
     int value = 0;
@@ -120,6 +121,16 @@ void Game::showScore() const {
 
 void Game::playTrick(MagicContext& ctx, MagicTrick& trick) {
     std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+
+    // 录制准备：从当前牌堆规模推导揭示位
+    ReplayRecorder recorder;
+    if (wantReplay_) {
+        recorder.begin(ctx.playerName, trickType_, ctx.deck.size(),
+                       ctx.showFaces,
+                       GameSettings::targetIndexFor(ctx.deck.size()));
+        ctx.recorder = &recorder;
+    }
+
     while (true) {
         ctx.interrupted = false;
         trick.play(ctx);
@@ -127,9 +138,23 @@ void Game::playTrick(MagicContext& ctx, MagicTrick& trick) {
         pauseMenu(ctx, trick);
         if (ctx.interrupted) break;
     }
+    ctx.recorder = NULL;
+
     std::chrono::steady_clock::time_point end = std::chrono::steady_clock::now();
     double elapsed = std::chrono::duration<double>(end - start).count();
     settleScore(ctx, elapsed);
+
+    // 录制收尾：仅在魔术完整走完（未中断）时保存
+    if (wantReplay_ && !ctx.interrupted && recorder.isRecording()) {
+        ReplayRecord rec = recorder.finish(ctx.guessedRight);
+        std::string saved;
+        if (replayManager_.save(rec, &saved)) {
+            std::cout << "  [回放] 本局已录制，文件: "
+                      << replayManager_.displayName(saved) << "\n";
+        } else {
+            std::cout << "  [回放] 录制保存失败。\n";
+        }
+    }
 }
 
 void Game::newGame() {
@@ -166,6 +191,9 @@ void Game::newGame() {
 
     std::cout << "花色颜色？(1=开 0=关): ";
     settings_.setUseColor(readInt(0, 1) == 1);
+
+    std::cout << "录制本局魔术以便回放？(1=是 0=否): ";
+    wantReplay_ = (readInt(0, 1) == 1);
 
     MagicContext ctx;
     ctx.playerName = playerName_;
@@ -220,9 +248,34 @@ void Game::continueGame() {
     ctx.deck = data.deck;
     ctx.animate = settings_.animate();
     ctx.useColor = settings_.useColor();
+    ctx.gameMode = settings_.gameMode();
+
+    std::cout << "录制本局魔术以便回放？(1=是 0=否): ";
+    wantReplay_ = (readInt(0, 1) == 1);
 
     std::unique_ptr<MagicTrick> trick = makeTrick(trickType_);
     playTrick(ctx, *trick);
+}
+
+void Game::replayMenu() {
+    std::vector<std::string> files = replayManager_.list();
+    if (files.empty()) {
+        std::cout << "\n  [提示] 暂无回放记录。\n";
+        return;
+    }
+    std::cout << "\n回放记录：\n";
+    for (size_t i = 0; i < files.size(); ++i) {
+        std::cout << "  " << (i + 1) << ". " << replayManager_.displayName(files[i]) << "\n";
+    }
+    std::cout << "选择要播放的回放编号: ";
+    int index = readInt(1, static_cast<int>(files.size()));
+
+    ReplayRecord rec;
+    if (!replayManager_.load(files[index - 1], rec)) {
+        std::cout << "  [错误] 回放文件损坏或读取失败。\n";
+        return;
+    }
+    replayManager_.playback(rec, std::cin, settings_.useColor(), settings_.animate());
 }
 
 void Game::run() {
@@ -233,14 +286,16 @@ void Game::run() {
             std::cout << "  2. 继续游戏（读档）\n";
             std::cout << "  3. 运算符演示\n";
             std::cout << "  4. 排行榜 TOP 10\n";
+            std::cout << "  5. 回放魔术过程\n";
             std::cout << "  0. 退出\n";
             std::cout << "  选择: ";
 
-            int choice = readInt(0, 4);
+            int choice = readInt(0, 5);
             if (choice == 0) break;
             if (choice == 1) newGame();
             else if (choice == 2) continueGame();
             else if (choice == 4) scoreManager_.printRanking();
+            else if (choice == 5) replayMenu();
             else if (choice == 3) {
                 Deck a, b;
                 a.initNumbers(3);

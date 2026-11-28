@@ -8,6 +8,7 @@
 #include "Deck.h"
 #include "GameSettings.h"
 #include "ConsoleUtil.h"
+#include "ReplayManager.h"
 
 namespace {
 
@@ -88,6 +89,9 @@ void ClassicTrick::play(MagicContext& ctx) {
             return;
         }
         rebuild(ctx.deck, columns, selected - 1);
+        if (ctx.recorder != NULL) {
+            ctx.recorder->addStep(ctx.round, columns, selected, ctx.deck);
+        }
         std::cout << "  [整理中] 已将该列放到中间，重新收牌完成。\n";
     }
 

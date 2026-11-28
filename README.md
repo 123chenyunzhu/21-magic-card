@@ -20,6 +20,11 @@
   - 双计分模式：观众模式（猜中+10/猜错-5，连续猜中统计）、魔术师模式（按用时计分）
   - `ScoreManager` 排行榜 TOP 10，`ranking.txt` 文件持久化，重启可读
   - UTF-8 控制台适配、`bad_alloc` / `ios_base::failure` 异常处理与友好提示
+- **阶段四（已完成并验证）**：拓展功能 + 课程设计报告
+  - 魔术过程录制与回放：逐轮记录牌堆快照与观众选择，`replays/` 文件持久化，逐步回放
+  - `ReplayRecorder` / `ReplayManager` 类，回放支持花色颜色与动画
+  - 主菜单新增「5. 回放魔术过程」
+  - 完整课程设计报告见 `REPORT.md`
 
 ## 泛化算法说明
 
@@ -42,11 +47,14 @@ CardMagic/
 ├── GameSettings.h / .cpp          参数设置与泛化目标位
 ├── ScoreManager.h / .cpp          计分与排行榜
 ├── ConsoleUtil.h / .cpp           控制台美化（颜色/动画/延时）
+├── ReplayManager.h / .cpp         魔术过程录制与回放
 ├── Game.h / .cpp                  主控与多态调度
 ├── main.cpp                       程序入口
 ├── test_algorithm.cpp             自动化测试
 ├── build.bat                      MSVC 编译脚本
+├── REPORT.md                      课程设计报告
 ├── saves/                         玩家存档（运行时生成）
+├── replays/                       回放记录（运行时生成）
 ├── ranking.txt                    排行榜（运行时生成）
 └── .gitignore
 ```
@@ -63,7 +71,7 @@ CardMagic.exe
 ```bat
 cl /EHsc /utf-8 /nologo /Fe:CardMagic.exe main.cpp Card.cpp Deck.cpp ^
    ClassicTrick.cpp ForcedCardTrick.cpp SaveManager.cpp Game.cpp ^
-   GameSettings.cpp ScoreManager.cpp ConsoleUtil.cpp
+   GameSettings.cpp ScoreManager.cpp ConsoleUtil.cpp ReplayManager.cpp
 ```
 
 ## 测试
@@ -72,8 +80,8 @@ cl /EHsc /utf-8 /nologo /Fe:CardMagic.exe main.cpp Card.cpp Deck.cpp ^
 test_algorithm.exe
 ```
 
-共 15 组测试全部通过，覆盖：21 张牌全目标定位、100 轮随机洗牌、深拷贝/自赋值、
+共 16 组测试全部通过，覆盖：21 张牌全目标定位、100 轮随机洗牌、深拷贝/自赋值、
 `>>` 非法输入恢复、扑克牌去重、发牌规则、`+`/`*`/`+=` 运算符、多态虚析构、
 存档读写、迫牌算法 567 种选择组合、GameSettings 合法性检查、
 15/21/27 规模泛化（全目标 + 迫牌 3³ 组合）、观众/魔术师计分规则、
-排行榜排序/截断/持久化。
+排行榜排序/截断/持久化、录制回放持久化与数据一致性。

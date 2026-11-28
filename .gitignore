@@ -29,6 +29,8 @@ ipch/
 saves/
 saves_test/
 
-# 排行榜与测试临时文件
+# 排行榜与回放测试临时文件
 ranking_test.txt
 CardMagic_new.exe
+replays/
+replays_test/

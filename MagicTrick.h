@@ -4,6 +4,8 @@
 #include "Deck.h"
 #include <string>
 
+class ReplayRecorder;  // 前向声明：录制器（阶段四）
+
 // 魔术上下文：在牌堆之外携带玩家、轮数、牌面显示等状态
 struct MagicContext {
     Deck deck;
@@ -16,10 +18,12 @@ struct MagicContext {
     bool useColor;          // 花色颜色开关（阶段三）
     int gameMode;           // 0=观众模式 1=魔术师练习模式（阶段三）
     bool guessedRight;      // 本次魔术观众是否猜中（阶段三计分用）
+    ReplayRecorder* recorder;  // 可选录制器（阶段四），NULL 表示不录制
 
     MagicContext()
         : round(1), showFaces(true), interrupted(false), saved(false),
-          animate(true), useColor(true), gameMode(0), guessedRight(false) {}
+          animate(true), useColor(true), gameMode(0), guessedRight(false),
+          recorder(NULL) {}
 };
 
 // 抽象基类：所有魔术的公共接口

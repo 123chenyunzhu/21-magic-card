@@ -5,6 +5,7 @@
 #include "SaveManager.h"
 #include "GameSettings.h"
 #include "ScoreManager.h"
+#include "ReplayManager.h"
 #include <memory>
 #include <string>
 
@@ -13,12 +14,14 @@ class Game {
 private:
     SaveManager saveManager_;
     ScoreManager scoreManager_;
+    ReplayManager replayManager_;
     GameSettings settings_;
     std::string playerName_;
     int trickType_;
     int score_;
     bool showFaces_;
-    ScoreState scoreState_;   // 当前计分状态
+    bool wantReplay_;             // 本局是否录制回放
+    ScoreState scoreState_;       // 当前计分状态
 
     int readInt(int minVal, int maxVal);
     std::string readLine();
@@ -28,6 +31,7 @@ private:
     void pauseMenu(MagicContext& ctx, MagicTrick& trick);
     void settleScore(MagicContext& ctx, double elapsedSeconds);
     void showScore() const;
+    void replayMenu();             // 回放列表与播放入口
 
 public:
     Game();
