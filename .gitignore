@@ -24,3 +24,7 @@ ipch/
 *.sdf
 *.opendb
 *.VC.db
+
+# 运行时生成的玩家存档
+saves/
+saves_test/

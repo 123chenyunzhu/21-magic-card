@@ -1,10 +1,15 @@
-// 阶段一算法自动化测试：验证三轮后目标牌必在第 11 位、深拷贝、运算符重载等
+// 阶段一/二自动化测试：三轮算法、内存管理、运算符重载、多态、存档
 #include "Card.h"
 #include "Deck.h"
+#include "ClassicTrick.h"
+#include "ForcedCardTrick.h"
+#include "SaveManager.h"
 
 #include <cstdlib>
 #include <iostream>
 #include <sstream>
+#include <string>
+#include <vector>
 
 static int g_failures = 0;
 #define CHECK(cond) do { if (!(cond)) { \
@@ -118,6 +123,85 @@ int main() {
         CHECK(cols[0].at(1).number() == 4);
     }
     std::cout << "  [6/6] 发牌规则测试完成\n";
+
+    std::cout << "  [7/10] 阶段一 6 项回归测试完成\n";
+
+    // 7) Deck + 与 * 运算符
+    {
+        Deck a = makeSequentialDeck(3);
+        Deck b = makeSequentialDeck(2);
+        Deck merged = a + b;
+        CHECK(merged.size() == 5);
+        CHECK(merged.at(0).number() == 1 && merged.at(4).number() == 2);
+
+        Deck doubled = a * 2;
+        CHECK(doubled.size() == 6);
+        CHECK(doubled.at(0).number() == 1 && doubled.at(3).number() == 1);
+
+        Deck c = a;
+        c += b;
+        CHECK(c.size() == 5);
+        CHECK(a.size() == 3);  // += 不修改右值，也不影响原对象
+    }
+    std::cout << "  [8/10] Deck + / * / += 运算符测试完成\n";
+
+    // 8) 多态：基类指针调用不同子类的 name()
+    {
+        MagicTrick* t1 = new ClassicTrick();
+        MagicTrick* t2 = new ForcedCardTrick();
+        CHECK(t1->name().find("经典") != std::string::npos);
+        CHECK(t2->name().find("迫牌") != std::string::npos);
+        delete t1;
+        delete t2;
+    }
+    std::cout << "  [9/10] 多态与虚析构测试完成\n";
+
+    // 9) 存档：保存 → 清空 → 读取，验证牌堆与进度完整恢复
+    {
+        SaveManager sm("saves_test");
+        SaveData data;
+        data.playerName = "test_player";
+        data.deck = makeSequentialDeck(21);
+        data.trickType = 1;
+        data.round = 3;
+        data.showFaces = false;
+        data.score = 88;
+
+        CHECK(sm.save(data));
+        CHECK(sm.exists("test_player"));
+
+        SaveData loaded;
+        CHECK(sm.load("test_player", loaded));
+        CHECK(loaded.deck.size() == 21);
+        CHECK(loaded.deck.at(10).number() == 11);
+        CHECK(loaded.trickType == 1 && loaded.round == 3);
+        CHECK(loaded.showFaces == false && loaded.score == 88);
+
+        std::vector<std::string> players = sm.listPlayers();
+        CHECK(!players.empty());
+
+        CHECK(!sm.load("no_such_player", loaded));  // 不存在的存档
+    }
+    std::cout << "  [10/10] 存档读写与多玩家文件名测试完成\n";
+
+    // 10) 迫牌算法：任意选择序列下，三轮后锁定牌必在目标位
+    for (int target = 1; target <= 21; ++target) {
+        for (int s1 = 0; s1 < 3; ++s1) {
+            for (int s2 = 0; s2 < 3; ++s2) {
+                for (int s3 = 0; s3 < 3; ++s3) {
+                    Deck d = makeSequentialDeck(21);
+                    int choices[3] = { s1, s2, s3 };
+                    for (int r = 0; r < 3; ++r) {
+                        Deck cols[3];
+                        d.dealIntoColumns(cols);
+                        ForcedCardTrick::forceRebuild(d, cols, choices[r], target);
+                    }
+                    CHECK(d.at(10).number() == target);
+                }
+            }
+        }
+    }
+    std::cout << "  [11/11] 迫牌算法 567 种选择组合验证完成\n";
 
     if (g_failures == 0) {
         std::cout << "\n结果：全部通过 ✅\n";

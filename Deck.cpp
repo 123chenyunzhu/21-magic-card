@@ -97,8 +97,69 @@ void Deck::append(const Card& card) {
     ++count_;
 }
 
+void Deck::insertAt(int index, const Card& card) {
+    if (index < 0 || index > count_) {
+        throw std::out_of_range("Deck::insertAt: 索引越界");
+    }
+    if (count_ >= capacity_) {
+        int newCap = (capacity_ == 0) ? 8 : capacity_ * 2;
+        Card** tmp = new Card*[newCap];
+        for (int i = 0; i < count_; ++i) tmp[i] = cards_[i];
+        delete[] cards_;
+        cards_ = tmp;
+        capacity_ = newCap;
+    }
+    for (int i = count_; i > index; --i) {
+        cards_[i] = cards_[i - 1];
+    }
+    cards_[index] = new Card(card);
+    ++count_;
+}
+
+Card Deck::removeAt(int index) {
+    if (index < 0 || index >= count_) {
+        throw std::out_of_range("Deck::removeAt: 索引越界");
+    }
+    Card result(*cards_[index]);
+    delete cards_[index];
+    for (int i = index; i < count_ - 1; ++i) {
+        cards_[i] = cards_[i + 1];
+    }
+    cards_[count_ - 1] = NULL;
+    --count_;
+    return result;
+}
+
 void Deck::clear() {
     release();
+}
+
+Deck Deck::operator+(const Deck& other) const {
+    Deck result(*this);
+    for (int i = 0; i < other.count_; ++i) {
+        result.append(other.at(i));
+    }
+    return result;
+}
+
+Deck& Deck::operator+=(const Deck& other) {
+    if (this != &other) {
+        for (int i = 0; i < other.count_; ++i) {
+            append(other.at(i));
+        }
+    }
+    return *this;
+}
+
+Deck Deck::operator*(int times) const {
+    Deck result;
+    if (times <= 0) return result;
+    for (int t = 0; t < times; ++t) {
+        for (int i = 0; i < count_; ++i) {
+            result.append(at(i));
+        }
+    }
+    return result;
 }
 
 void Deck::initNumbers(int n, CardFaceMode mode) {
