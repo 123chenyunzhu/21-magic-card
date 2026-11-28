@@ -1,0 +1,26 @@
+# 编译产物
+*.exe
+*.obj
+*.o
+*.pdb
+*.ilk
+*.idb
+*.tlog
+*.log
+*.exp
+*.lib
+
+# Visual Studio / MSVC 中间目录
+Debug/
+Release/
+x64/
+Win32/
+VC/
+ipch/
+*.suo
+*.user
+*.aps
+*.ncb
+*.sdf
+*.opendb
+*.VC.db

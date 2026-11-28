@@ -1,0 +1,189 @@
+#include "Deck.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <ctime>
+#include <iostream>
+#include <new>
+#include <stdexcept>
+#include <vector>
+
+Deck::Deck() : cards_(NULL), capacity_(0), count_(0), lastChoice_(0) {}
+
+Deck::Deck(int capacity) : cards_(NULL), capacity_(0), count_(0), lastChoice_(0) {
+    if (capacity > 0) {
+        cards_ = new Card*[capacity];   // 可能抛 std::bad_alloc
+        capacity_ = capacity;
+    }
+}
+
+Deck::Deck(const Deck& other)
+    : cards_(NULL), capacity_(0), count_(0), lastChoice_(other.lastChoice_) {
+    copyFrom(other);
+}
+
+Deck& Deck::operator=(const Deck& other) {
+    if (this != &other) {
+        release();
+        lastChoice_ = other.lastChoice_;
+        copyFrom(other);
+    }
+    return *this;
+}
+
+Deck::~Deck() {
+    release();
+}
+
+void Deck::release() {
+    if (cards_ != NULL) {
+        for (int i = 0; i < count_; ++i) {
+            delete cards_[i];
+            cards_[i] = NULL;
+        }
+        delete[] cards_;
+        cards_ = NULL;
+    }
+    capacity_ = 0;
+    count_ = 0;
+}
+
+void Deck::copyFrom(const Deck& other) {
+    if (other.count_ == 0) return;
+
+    Card** tmp = new Card*[other.count_];
+    int copied = 0;
+    try {
+        for (; copied < other.count_; ++copied) {
+            tmp[copied] = new Card(*other.cards_[copied]);
+        }
+    } catch (...) {
+        for (int i = 0; i < copied; ++i) delete tmp[i];
+        delete[] tmp;
+        throw;
+    }
+
+    cards_ = tmp;
+    capacity_ = other.count_;
+    count_ = other.count_;
+}
+
+Card& Deck::at(int index) {
+    if (index < 0 || index >= count_) {
+        throw std::out_of_range("Deck::at: 索引越界");
+    }
+    return *cards_[index];
+}
+
+const Card& Deck::at(int index) const {
+    if (index < 0 || index >= count_) {
+        throw std::out_of_range("Deck::at: 索引越界");
+    }
+    return *cards_[index];
+}
+
+void Deck::append(const Card& card) {
+    if (count_ >= capacity_) {
+        int newCap = (capacity_ == 0) ? 8 : capacity_ * 2;
+        Card** tmp = new Card*[newCap];       // 可能抛 std::bad_alloc
+        for (int i = 0; i < count_; ++i) {
+            tmp[i] = cards_[i];
+        }
+        delete[] cards_;
+        cards_ = tmp;
+        capacity_ = newCap;
+    }
+    cards_[count_] = new Card(card);          // 可能抛 std::bad_alloc
+    ++count_;
+}
+
+void Deck::clear() {
+    release();
+}
+
+void Deck::initNumbers(int n, CardFaceMode mode) {
+    clear();
+    if (n <= 0) return;
+
+    std::vector<int> nums(n);
+    for (int i = 0; i < n; ++i) nums[i] = i + 1;
+
+    std::srand(static_cast<unsigned int>(std::time(NULL)));
+    for (int i = n - 1; i > 0; --i) {
+        int j = std::rand() % (i + 1);
+        std::swap(nums[i], nums[j]);
+    }
+
+    for (int i = 0; i < n; ++i) {
+        append(Card(nums[i], 0, (nums[i] - 1) % 13 + 1, mode));
+    }
+}
+
+void Deck::initPoker(int n) {
+    clear();
+    const int TOTAL = 52;
+    int limit = (n > TOTAL) ? TOTAL : n;
+    if (limit <= 0) return;
+
+    std::vector<int> ids(TOTAL);
+    for (int i = 0; i < TOTAL; ++i) ids[i] = i;
+
+    std::srand(static_cast<unsigned int>(std::time(NULL)));
+    for (int i = TOTAL - 1; i > 0; --i) {
+        int j = std::rand() % (i + 1);
+        std::swap(ids[i], ids[j]);
+    }
+
+    for (int i = 0; i < limit; ++i) {
+        int suit = ids[i] / 13;
+        int rank = ids[i] % 13 + 1;
+        // number_ 用 1..limit 保证唯一，显示时按花色+点数
+        append(Card(i + 1, suit, rank, FACE_POKER));
+    }
+}
+
+void Deck::dealIntoColumns(Deck columns[3]) const {
+    for (int c = 0; c < 3; ++c) columns[c].clear();
+    // 按行发牌：位置 i 的牌进入第 i%3 列，成为该列的第 i/3 张
+    for (int i = 0; i < count_; ++i) {
+        columns[i % 3].append(*cards_[i]);
+    }
+}
+
+void Deck::collectColumns(const Deck& left, const Deck& middle, const Deck& right) {
+    clear();
+    for (int i = 0; i < left.size(); ++i)   append(left.at(i));
+    for (int i = 0; i < middle.size(); ++i) append(middle.at(i));
+    for (int i = 0; i < right.size(); ++i)  append(right.at(i));
+}
+
+std::ostream& operator<<(std::ostream& os, const Deck& deck) {
+    for (int i = 0; i < deck.count_; ++i) {
+        if (i > 0) os << "  ";
+        os << deck.cards_[i]->toString();
+    }
+    return os;
+}
+
+std::istream& operator>>(std::istream& is, Deck& deck) {
+    int choice = 0;
+    while (true) {
+        if (is >> choice) {
+            if (choice >= 1 && choice <= 3) {
+                deck.lastChoice_ = choice;
+                return is;
+            }
+            std::cout << "  [提示] 只能输入 1、2 或 3，请重新输入: ";
+        } else {
+            if (is.eof()) {
+                is.clear();
+                std::cout << "\n  [提示] 输入已结束，默认选择第 1 列。\n";
+                deck.lastChoice_ = 1;
+                return is;
+            }
+            is.clear();
+            is.ignore(1024, '\n');
+            std::cout << "  [提示] 输入无效（需为数字），请重新输入 1/2/3: ";
+        }
+    }
+}
