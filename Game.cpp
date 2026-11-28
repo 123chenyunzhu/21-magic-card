@@ -1,6 +1,7 @@
 #include "Game.h"
 
 #include "ClassicTrick.h"
+#include "ConsoleUtil.h"
 #include "ForcedCardTrick.h"
 
 #include <cstdlib>
@@ -50,40 +51,84 @@ int Game::readInt(int minVal, int maxVal) {
 std::string Game::readLine() {
     std::string line;
     std::getline(std::cin, line);
-    return line;
+    return ConsoleUtil::trimLine(line);   // 去掉首尾空白与管道残留的 \r
 }
 
 void Game::pauseMenu(MagicContext& ctx, MagicTrick& trick) {
-    std::cout << "\n-------- 暂停菜单 --------\n";
-    std::cout << "  R. 继续魔术\n";
-    std::cout << "  S. 保存进度并退出到主菜单\n";
-    std::cout << "  Q. 退出程序\n";
-    std::cout << "  选择: ";
+    // 暂停菜单可反复查看牌堆，直到选择继续 / 存档 / 退出
+    while (true) {
+        std::cout << "\n-------- 暂停菜单 --------\n";
+        std::cout << "  R. 继续魔术\n";
+        std::cout << "  S. 保存进度并退出到主菜单\n";
+        std::cout << "  V. 查看当前牌堆\n";
+        std::cout << "  Q. 退出程序\n";
+        std::cout << "  选择: ";
 
-    std::string choice;
-    std::getline(std::cin, choice);
-    if (choice == "S" || choice == "s") {
-        SaveData data;
-        data.playerName = ctx.playerName;
-        data.deck = ctx.deck;
-        data.trickType = trickType_;
-        data.round = ctx.round;
-        data.showFaces = ctx.showFaces;
-        data.score = score_;
-        data.forcedNumber = ctx.forcedNumber;
-        if (saveManager_.save(data)) {
-            std::cout << "  [已保存] 进度写入存档。\n";
-            ctx.saved = true;
-        } else {
-            std::cout << "  [错误] 存档失败。\n";
+        std::string choice;
+        if (!std::getline(std::cin, choice)) {   // 输入流结束按退出处理
+            ctx.interrupted = true;
+            return;
         }
-        ctx.interrupted = true;
-    } else if (choice == "Q" || choice == "q") {
-        ctx.interrupted = true;
-        std::exit(0);
-    } else {
-        std::cout << "  [继续] 恢复魔术。\n";
+        choice = ConsoleUtil::trimLine(choice);
+        if (choice == "S" || choice == "s") {
+            SaveData data;
+            data.playerName = ctx.playerName;
+            data.deck = ctx.deck;
+            data.trickType = trickType_;
+            data.round = ctx.round;
+            data.showFaces = ctx.showFaces;
+            data.score = score_;
+            data.forcedNumber = ctx.forcedNumber;
+            if (saveManager_.save(data)) {
+                std::cout << "  [已保存] 进度写入存档。\n";
+                ctx.saved = true;
+            } else {
+                std::cout << "  [错误] 存档失败。\n";
+            }
+            ctx.interrupted = true;
+            return;
+        } else if (choice == "Q" || choice == "q") {
+            ctx.interrupted = true;
+            std::exit(0);
+        } else if (choice == "V" || choice == "v") {
+            showCurrentDeck(ctx);
+            continue;
+        } else {
+            std::cout << "  [继续] 恢复魔术。\n";
+            ctx.interrupted = false;   // 清除暂停标记，外层循环才会重跑当前轮
+            return;
+        }
     }
+}
+
+void Game::showCurrentDeck(const MagicContext& ctx) const {
+    std::cout << "\n  -------- 当前牌堆（共 " << ctx.deck.size()
+              << " 张，按收牌后的顺序）--------\n  ";
+    if (ctx.showFaces) {
+        std::cout << ctx.deck << "\n";   // 走 Deck 重载的 <<
+    } else {
+        for (int i = 0; i < ctx.deck.size(); ++i) {
+            std::cout << "第 " << (i + 1) << " 张";
+            if (i % 7 == 6) std::cout << "\n  ";
+            else std::cout << "  ";
+        }
+        std::cout << "\n";
+    }
+}
+
+void Game::previewDeck() {
+    Deck deck;
+    if (settings_.faceMode() == GameSettings::FACE_POKER) {
+        deck.initPoker(settings_.deckSize());
+    } else {
+        deck.initNumbers(settings_.deckSize());
+    }
+    std::cout << "\n  -------- 牌堆预览（" << settings_.deckSize() << " 张，"
+              << (settings_.faceMode() == GameSettings::FACE_POKER
+                      ? "扑克牌" : "数字牌")
+              << "）--------\n  "
+              << deck << "\n";
+    std::cout << "  [提示] 这是按当前设置随机洗出的一副牌，正式开局会重新洗牌。\n";
 }
 
 void Game::settleScore(MagicContext& ctx, double elapsedSeconds) {
@@ -132,17 +177,24 @@ void Game::playTrick(MagicContext& ctx, MagicTrick& trick) {
         ctx.recorder = &recorder;
     }
 
+    double pausedSeconds = 0.0;   // 暂停菜单停留的时间不计入魔术用时
     while (true) {
         ctx.interrupted = false;
         trick.play(ctx);
         if (!ctx.interrupted) break;
+        std::chrono::steady_clock::time_point pauseStart =
+            std::chrono::steady_clock::now();
         pauseMenu(ctx, trick);
+        pausedSeconds += std::chrono::duration<double>(
+            std::chrono::steady_clock::now() - pauseStart).count();
         if (ctx.interrupted) break;
+        ctx.interrupted = false;   // 按 R 恢复：清掉暂停标记，重跑当前轮
     }
     ctx.recorder = NULL;
 
     std::chrono::steady_clock::time_point end = std::chrono::steady_clock::now();
-    double elapsed = std::chrono::duration<double>(end - start).count();
+    double elapsed = std::chrono::duration<double>(end - start).count() - pausedSeconds;
+    if (elapsed < 0.0) elapsed = 0.0;   // 时钟异常保护
     settleScore(ctx, elapsed);
 
     // 录制收尾：仅在魔术完整走完（未中断）时保存
@@ -308,15 +360,17 @@ void Game::run() {
             std::cout << "  3. 运算符演示\n";
             std::cout << "  4. 排行榜 TOP 10\n";
             std::cout << "  5. 回放魔术过程\n";
+            std::cout << "  6. 牌堆预览（按当前设置）\n";
             std::cout << "  0. 退出\n";
             std::cout << "  选择: ";
 
-            int choice = readInt(0, 5);
+            int choice = readInt(0, 6);
             if (choice == 0) break;
             if (choice == 1) newGame();
             else if (choice == 2) continueGame();
             else if (choice == 4) scoreManager_.printRanking();
             else if (choice == 5) replayMenu();
+            else if (choice == 6) previewDeck();
             else if (choice == 3) {
                 Deck a, b;
                 a.initNumbers(3);

@@ -259,3 +259,18 @@ void ConsoleUtil::printHighlight(const std::string& text, bool enabled) {
     std::cout << "\033[96m" << text << "\033[0m";
 #endif
 }
+
+std::string ConsoleUtil::trimLine(const std::string& text) {
+    // 管道或重定向喂入时，行尾可能残留 \r；菜单/暂停/是否猜中都要按去掉空白的值比较
+    size_t begin = 0;
+    size_t end = text.size();
+    while (begin < end && (text[begin] == ' ' || text[begin] == '\t' ||
+                           text[begin] == '\r' || text[begin] == '\n')) {
+        ++begin;
+    }
+    while (end > begin && (text[end - 1] == ' ' || text[end - 1] == '\t' ||
+                           text[end - 1] == '\r' || text[end - 1] == '\n')) {
+        --end;
+    }
+    return text.substr(begin, end - begin);
+}

@@ -47,6 +47,7 @@ bool readCardChoice(const Deck columns[3], int* col, int* row) {
     while (true) {
         std::string line;
         if (!std::getline(std::cin, line)) return false;
+        line = ConsoleUtil::trimLine(line);
         if (line == "P" || line == "p") return false;
         std::istringstream iss(line);
         int c = 0, r = 0;
@@ -76,6 +77,7 @@ bool waitOrPause() {
     std::cout << "  回车继续，P 暂停: ";
     std::string line;
     if (!std::getline(std::cin, line)) return false;
+    line = ConsoleUtil::trimLine(line);
     if (line == "P" || line == "p") return false;
     return true;
 }
@@ -109,6 +111,18 @@ void ForcedCardTrick::play(MagicContext& ctx) {
     // 目标牌号来自上下文：新局为 0（第一轮让观众点牌），读档则沿用存档里的值，
     // 这样从第 2/3 轮恢复也不会拿错牌。
     int forcedNumber = ctx.forcedNumber;
+
+    // 存档里没有目标牌（旧版存档没有 forced= 行）却停在第 2/3 轮时，
+    // 剩余轮数不足以让位置收敛到中心，会让观众重点牌却揭晓错牌。
+    // 处理办法：退回第 1 轮重来 —— "三轮必到中心"对任意起手牌堆都成立。
+    if (forcedNumber <= 0 || forcedNumber > ctx.deck.size()) {
+        forcedNumber = 0;
+        ctx.forcedNumber = 0;
+        if (ctx.round > 1) {
+            std::cout << "  [提示] 该存档没有记录目标牌，将回到第 1 轮重新开始。\n";
+            ctx.round = 1;
+        }
+    }
 
     std::cout << "\n>>> 迫牌魔术：你随便点中一张牌，我让你自己看着它停到第 "
               << (targetIndex + 1) << " 位。\n";
@@ -179,6 +193,7 @@ void ForcedCardTrick::play(MagicContext& ctx) {
     std::cout << "  这是你点中的那张牌吗？(y/n): ";
     std::string answer;
     std::getline(std::cin, answer);
+    answer = ConsoleUtil::trimLine(answer);
     ctx.guessedRight = (answer == "y" || answer == "Y");
     if (ctx.guessedRight) {
         ConsoleUtil::soundSuccess(ctx.sound);

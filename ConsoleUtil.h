@@ -35,6 +35,9 @@ public:
     // 阶段提示动画：输出文字后逐点打印省略号，animate=false 时直接换行
     static void printProgress(const std::string& text, bool animate,
                               int cycles = 3, int delayMs = 220);
+
+    // 去掉一行输入首尾的空白与残留回车（管道/脚本喂入时行尾可能是 \r）
+    static std::string trimLine(const std::string& text);
 };
 
 #endif // CONSOLEUTIL_H

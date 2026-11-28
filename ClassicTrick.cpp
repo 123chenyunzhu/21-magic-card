@@ -61,6 +61,23 @@ void ClassicTrick::play(MagicContext& ctx) {
     const int targetIndex = GameSettings::targetIndexFor(ctx.deck.size());
 
     if (ctx.round < 1) ctx.round = 1;
+
+    // 任务一.3 第 2 步：先提示观众默记一张牌，且不告知程序
+    if (ctx.round == 1) {
+        std::cout << "\n>>> 准备：我会把 " << ctx.deck.size()
+                  << " 张牌分成三列铺开。\n";
+        std::cout << ">>> 铺开后请默记其中一张，不要告诉程序。\n";
+        std::cout << "  按回车开始第一轮（P 暂停）: ";
+        std::string ready;
+        if (std::getline(std::cin, ready)) {
+            ready = ConsoleUtil::trimLine(ready);
+            if (ready == "P" || ready == "p") {   // 暂停入口
+                ctx.interrupted = true;
+                return;
+            }
+        }
+    }
+
     for (; ctx.round <= 3; ++ctx.round) {
         std::cout << "\n---------------- 第 " << ctx.round << " 轮 ----------------\n";
 
@@ -98,6 +115,7 @@ void ClassicTrick::play(MagicContext& ctx) {
     std::cout << "  这是你默记的那张牌吗？(y/n): ";
     std::string answer;
     std::getline(std::cin, answer);
+    answer = ConsoleUtil::trimLine(answer);
     ctx.guessedRight = (answer == "y" || answer == "Y");
     if (ctx.guessedRight) {
         ConsoleUtil::soundSuccess(ctx.sound);

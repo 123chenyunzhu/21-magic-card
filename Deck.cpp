@@ -5,9 +5,32 @@
 #include <ctime>
 #include <iostream>
 #include <new>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+namespace {
+
+// 全进程只播种一次的随机引擎。
+// 旧实现每次初始化都 srand(time(NULL))，同一秒内连续洗牌会得到完全相同的牌序。
+std::mt19937& randomEngine() {
+    static std::mt19937 engine(
+        (static_cast<unsigned int>(std::random_device()()) ^
+         static_cast<unsigned int>(std::time(NULL))));
+    return engine;
+}
+
+// Fisher-Yates 洗牌，使用 mt19937 而非 rand()
+void shuffleVector(std::vector<int>& ids) {
+    std::mt19937& engine = randomEngine();
+    for (size_t i = ids.size(); i > 1; --i) {
+        std::uniform_int_distribution<size_t> dist(0, i - 1);
+        std::swap(ids[i - 1], ids[dist(engine)]);
+    }
+}
+
+}  // namespace
 
 Deck::Deck() : cards_(NULL), capacity_(0), count_(0), lastChoice_(0) {}
 
@@ -170,11 +193,7 @@ void Deck::initNumbers(int n, CardFaceMode mode) {
     std::vector<int> nums(n);
     for (int i = 0; i < n; ++i) nums[i] = i + 1;
 
-    std::srand(static_cast<unsigned int>(std::time(NULL)));
-    for (int i = n - 1; i > 0; --i) {
-        int j = std::rand() % (i + 1);
-        std::swap(nums[i], nums[j]);
-    }
+    shuffleVector(nums);
 
     for (int i = 0; i < n; ++i) {
         // 数字牌也给每张分配真实花色，花色颜色功能才有可见效果（红/白交替）
@@ -191,11 +210,7 @@ void Deck::initPoker(int n) {
     std::vector<int> ids(TOTAL);
     for (int i = 0; i < TOTAL; ++i) ids[i] = i;
 
-    std::srand(static_cast<unsigned int>(std::time(NULL)));
-    for (int i = TOTAL - 1; i > 0; --i) {
-        int j = std::rand() % (i + 1);
-        std::swap(ids[i], ids[j]);
-    }
+    shuffleVector(ids);
 
     for (int i = 0; i < limit; ++i) {
         int suit = ids[i] / 13;

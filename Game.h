@@ -29,6 +29,8 @@ private:
     void continueGame();
     void playTrick(MagicContext& ctx, MagicTrick& trick);
     void pauseMenu(MagicContext& ctx, MagicTrick& trick);
+    void showCurrentDeck(const MagicContext& ctx) const;   // 暂停时查看当前牌堆
+    void previewDeck();                                    // 主菜单牌堆预览
     void settleScore(MagicContext& ctx, double elapsedSeconds);
     void showScore() const;
     void replayMenu();             // 回放列表与播放入口
