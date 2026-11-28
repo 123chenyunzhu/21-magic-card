@@ -11,6 +11,10 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 static int g_failures = 0;
 #define CHECK(cond) do { if (!(cond)) { \
     std::cout << "  [FAIL] 第 " << __LINE__ << " 行断言未通过\n"; \
@@ -52,6 +56,10 @@ Deck makeSequentialDeck(int n) {
 }
 
 int main() {
+#ifdef _WIN32
+    SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCP(CP_UTF8);
+#endif
     std::cout << "=== 阶段一：算法与内存管理测试 ===\n";
 
     // 1) 固定顺序牌堆：逐一验证 21 张牌都能被定位到第 11 位
