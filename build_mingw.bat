@@ -15,11 +15,11 @@ set "SRCS=main.cpp Card.cpp Deck.cpp ClassicTrick.cpp ForcedCardTrick.cpp SaveMa
 set "TESTSRCS=test_algorithm.cpp Card.cpp Deck.cpp ClassicTrick.cpp ForcedCardTrick.cpp SaveManager.cpp GameSettings.cpp ScoreManager.cpp ConsoleUtil.cpp ReplayManager.cpp"
 
 echo [1/2] 编译 CardMagic.exe ...
-g++ -std=c++11 -O2 -o CardMagic.exe %SRCS% -luser32
+g++ -std=c++11 -O2 -o CardMagic.exe %SRCS% -luser32 -lwinmm
 if errorlevel 1 (echo BUILD FAILED: CardMagic.exe & exit /b 1)
 
 echo [2/2] 编译 test_algorithm.exe ...
-g++ -std=c++11 -O2 -o test_algorithm.exe %TESTSRCS% -luser32
+g++ -std=c++11 -O2 -o test_algorithm.exe %TESTSRCS% -luser32 -lwinmm
 if errorlevel 1 (echo BUILD FAILED: test_algorithm.exe & exit /b 1)
 
 echo BUILD_OK

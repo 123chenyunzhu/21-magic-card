@@ -1,13 +1,23 @@
 #include "ConsoleUtil.h"
 
+#include <cerrno>
 #include <chrono>
+#include <cmath>
+#include <fstream>
 #include <iostream>
 #include <sstream>
+#include <string>
 #include <thread>
+#include <vector>
 
 #ifdef _WIN32
 #include <windows.h>
+#include <mmsystem.h>
+#include <direct.h>
 #pragma comment(lib, "user32.lib")   // MessageBeep 兜底提示音
+#pragma comment(lib, "winmm.lib")    // PlaySound 播放 WAV
+#else
+#include <sys/stat.h>
 #endif
 
 namespace {
@@ -15,6 +25,83 @@ namespace {
 bool isRedSuit(int suit) {
     return suit == 1 || suit == 3;  // 红桃、方块
 }
+
+#ifdef _WIN32
+
+const double kPi = 3.14159265358979323846;
+
+// 合成一个简单的 16bit/单声道 WAV：按给定频率序列逐音符生成正弦波，
+// 每个音符首尾各 6ms 淡入淡出，避免爆音。
+bool writeToneWav(const char* path, const std::vector<int>& freqs, int msPerNote) {
+    const int sampleRate = 22050;
+    const int channels = 1;
+    const int bits = 16;
+    const int fade = sampleRate * 6 / 1000;
+
+    std::vector<short> data;
+    for (size_t n = 0; n < freqs.size(); ++n) {
+        int count = sampleRate * msPerNote / 1000;
+        for (int i = 0; i < count; ++i) {
+            double env = 1.0;
+            if (i < fade) env = double(i) / fade;
+            else if (i > count - fade) env = double(count - i) / fade;
+            double v = std::sin(2.0 * kPi * freqs[n] * i / sampleRate) * 0.30 * env;
+            data.push_back(static_cast<short>(v * 32767));
+        }
+    }
+
+    std::ofstream out(path, std::ios::binary);
+    if (!out) return false;
+
+    unsigned int dataSize = static_cast<unsigned int>(data.size() * sizeof(short));
+    unsigned int riffSize = 36 + dataSize;
+    unsigned int fmtSize = 16;
+    unsigned int byteRate = static_cast<unsigned int>(sampleRate * channels * bits / 8);
+    unsigned short pcm = 1;
+    unsigned short ch = static_cast<unsigned short>(channels);
+    unsigned int sr = static_cast<unsigned int>(sampleRate);
+    unsigned short blockAlign = static_cast<unsigned short>(channels * bits / 8);
+    unsigned short bps = static_cast<unsigned short>(bits);
+
+    out.write("RIFF", 4);
+    out.write(reinterpret_cast<const char*>(&riffSize), 4);
+    out.write("WAVE", 4);
+    out.write("fmt ", 4);
+    out.write(reinterpret_cast<const char*>(&fmtSize), 4);
+    out.write(reinterpret_cast<const char*>(&pcm), 2);
+    out.write(reinterpret_cast<const char*>(&ch), 2);
+    out.write(reinterpret_cast<const char*>(&sr), 4);
+    out.write(reinterpret_cast<const char*>(&byteRate), 4);
+    out.write(reinterpret_cast<const char*>(&blockAlign), 2);
+    out.write(reinterpret_cast<const char*>(&bps), 2);
+    out.write("data", 4);
+    out.write(reinterpret_cast<const char*>(&dataSize), 4);
+    if (dataSize > 0) out.write(reinterpret_cast<const char*>(&data[0]), dataSize);
+    return out.good();
+}
+
+// 音效资源只在第一次播放时生成一次，生成失败则退回 Beep
+bool ensureSoundFiles() {
+    static int state = 0;   // 0=未尝试 1=可用 -1=不可用
+    if (state != 0) return state > 0;
+    if (_mkdir("sounds") != 0 && errno != EEXIST) {
+        state = -1;
+        return false;
+    }
+    bool ok = writeToneWav("sounds/deal.wav", std::vector<int>(1, 1000), 40) &&
+              writeToneWav("sounds/collect.wav", std::vector<int>(1, 520), 70) &&
+              writeToneWav("sounds/success.wav", std::vector<int>{660, 880, 1320}, 110) &&
+              writeToneWav("sounds/fail.wav", std::vector<int>{440, 300}, 140);
+    state = ok ? 1 : -1;
+    return ok;
+}
+
+bool playWav(const char* file) {
+    if (!ensureSoundFiles()) return false;
+    return PlaySoundA(file, NULL, SND_FILENAME | SND_SYNC);
+}
+
+#endif
 
 #ifdef _WIN32
 WORD colorAttr(int suit) {
@@ -72,22 +159,38 @@ void ConsoleUtil::beep(int freqHz, int durationMs, bool enabled) {
 }
 
 void ConsoleUtil::soundDeal(bool enabled) {
-    beep(1000, 20, enabled);          // 发牌：短促高频
+    if (!enabled) return;
+#ifdef _WIN32
+    if (playWav("sounds/deal.wav")) return;   // 优先播放真实 WAV
+#endif
+    beep(1000, 30, enabled);                   // 兜底：系统合成音
 }
 
 void ConsoleUtil::soundCollect(bool enabled) {
-    beep(520, 60, enabled);           // 收牌：中低频一记
+    if (!enabled) return;
+#ifdef _WIN32
+    if (playWav("sounds/collect.wav")) return;
+#endif
+    beep(520, 70, enabled);
 }
 
 void ConsoleUtil::soundSuccess(bool enabled) {
-    beep(700, 90, enabled);           // 成功：上行三音
-    beep(900, 90, enabled);
-    beep(1200, 180, enabled);
+    if (!enabled) return;
+#ifdef _WIN32
+    if (playWav("sounds/success.wav")) return;
+#endif
+    beep(660, 110, enabled);
+    beep(880, 110, enabled);
+    beep(1320, 110, enabled);
 }
 
 void ConsoleUtil::soundFail(bool enabled) {
-    beep(420, 120, enabled);          // 失败：下行两音
-    beep(280, 200, enabled);
+    if (!enabled) return;
+#ifdef _WIN32
+    if (playWav("sounds/fail.wav")) return;
+#endif
+    beep(440, 140, enabled);
+    beep(300, 140, enabled);
 }
 
 void ConsoleUtil::printCard(const std::string& text, int suit, bool enabled) {

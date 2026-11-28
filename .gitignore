@@ -24,7 +24,8 @@ ipch/
 *.opendb
 *.VC.db
 
-# 运行时生成的玩家存档
+# 运行时生成的音效文件与玩家存档
+sounds/
 saves/
 saves_test/
 
