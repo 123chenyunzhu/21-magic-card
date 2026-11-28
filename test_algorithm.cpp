@@ -197,24 +197,17 @@ int main() {
     }
     std::cout << "  [10/10] 存档读写与多玩家文件名测试完成\n";
 
-    // 10) 迫牌算法：任意选择序列下，三轮后锁定牌必在目标位
+    // 10) 迫牌算法：观众任点一张牌，三轮“含牌列夹中间”后必落在目标位
     for (int target = 1; target <= 21; ++target) {
-        for (int s1 = 0; s1 < 3; ++s1) {
-            for (int s2 = 0; s2 < 3; ++s2) {
-                for (int s3 = 0; s3 < 3; ++s3) {
-                    Deck d = makeSequentialDeck(21);
-                    int choices[3] = { s1, s2, s3 };
-                    for (int r = 0; r < 3; ++r) {
-                        Deck cols[3];
-                        d.dealIntoColumns(cols);
-                        ForcedCardTrick::forceRebuild(d, cols, choices[r], target);
-                    }
-                    CHECK(d.at(10).number() == target);
-                }
-            }
+        Deck d = makeSequentialDeck(21);
+        for (int r = 0; r < 3; ++r) {
+            Deck cols[3];
+            d.dealIntoColumns(cols);
+            CHECK(ForcedCardTrick::gatherToMiddle(d, cols, target));
         }
+        CHECK(d.at(10).number() == target);
     }
-    std::cout << "  [11/11] 迫牌算法 567 种选择组合验证完成\n";
+    std::cout << "  [11/11] 迫牌算法 21 张全目标验证完成\n";
 
     // 12) GameSettings 合法性检查与目标位纯函数
     CHECK(GameSettings::isValidSize(15));
@@ -244,25 +237,19 @@ int main() {
             for (int target = 1; target <= n; ++target) {
                 CHECK(runTrick(makeSequentialDeck(n), target));
             }
-            // 迫牌：在该规模下对锁定牌号为 n 的情况做全选择组合抽样
-            int forced = n;  // 边界编号，确保在牌堆内
-            for (int s1 = 0; s1 < 3; ++s1) {
-                for (int s2 = 0; s2 < 3; ++s2) {
-                    for (int s3 = 0; s3 < 3; ++s3) {
-                        Deck d = makeSequentialDeck(n);
-                        int choices[3] = { s1, s2, s3 };
-                        for (int r = 0; r < 3; ++r) {
-                            Deck cols[3];
-                            d.dealIntoColumns(cols);
-                            ForcedCardTrick::forceRebuild(d, cols, choices[r], forced);
-                        }
-                        CHECK(d.at(targetIdx).number() == forced);
-                    }
+            // 迫牌：该规模下任点一张牌，三轮后必落到 (N-1)/2
+            for (int forced = 1; forced <= n; ++forced) {
+                Deck d = makeSequentialDeck(n);
+                for (int r = 0; r < 3; ++r) {
+                    Deck cols[3];
+                    d.dealIntoColumns(cols);
+                    CHECK(ForcedCardTrick::gatherToMiddle(d, cols, forced));
                 }
+                CHECK(d.at(targetIdx).number() == forced);
             }
         }
     }
-    std::cout << "  [13/13] 15/21/27 规模泛化测试完成（全目标 + 迫牌 3³ 组合）\n";
+    std::cout << "  [13/13] 15/21/27 规模泛化测试完成（全目标 + 迫牌全牌面）\n";
 
     // 14) 观众模式计分规则：猜中+10连击+1，猜错-5连击清零
     {

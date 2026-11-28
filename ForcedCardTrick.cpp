@@ -5,21 +5,12 @@
 #include <sstream>
 #include <string>
 
+#include "ConsoleUtil.h"
 #include "Deck.h"
 #include "GameSettings.h"
-#include "ConsoleUtil.h"
 #include "ReplayManager.h"
 
 namespace {
-
-const int kForcedNumber = 7;  // 预先锁定的牌编号
-
-bool containsCard(const Deck& deck, int number) {
-    for (int i = 0; i < deck.size(); ++i) {
-        if (deck.at(i).number() == number) return true;
-    }
-    return false;
-}
 
 void printColumns(const Deck columns[3], bool showFaces, bool useColor,
                   bool animate) {
@@ -50,83 +41,111 @@ void printColumns(const Deck columns[3], bool showFaces, bool useColor,
     }
 }
 
-int readChoice() {
+// 读"列号 行号"；输入 P 或读流结束返回 false（暂停）
+bool readCardChoice(const Deck columns[3], int* col, int* row) {
+    const int rows = columns[0].size();
     while (true) {
         std::string line;
-        if (!std::getline(std::cin, line)) return 0;
-        if (line == "P" || line == "p") return 0;
-        if (line == "1" || line == "2" || line == "3") {
-            return line[0] - '0';
+        if (!std::getline(std::cin, line)) return false;
+        if (line == "P" || line == "p") return false;
+        std::istringstream iss(line);
+        int c = 0, r = 0;
+        std::string extra;
+        if ((iss >> c >> r) && !(iss >> extra) &&
+            c >= 1 && c <= 3 && r >= 1 && r <= rows) {
+            *col = c - 1;
+            *row = r - 1;
+            return true;
         }
-        std::cout << "  [提示] 请输入 1 / 2 / 3，或输入 P 暂停: ";
+        std::cout << "  [提示] 请输入“列号 行号”（如 2 4；列 1~3，行 1~"
+                  << rows << "），或 P 暂停: ";
     }
+}
+
+int findColumn(const Deck columns[3], int cardNumber) {
+    for (int c = 0; c < 3; ++c) {
+        for (int i = 0; i < columns[c].size(); ++i) {
+            if (columns[c].at(i).number() == cardNumber) return c;
+        }
+    }
+    return -1;
 }
 
 }  // namespace
 
-// 迫牌核心：把锁定牌与观众所选列的中间牌交换（列大小保持不变），
-// 再把该列放到中间收牌。这样每轮收牌后锁定牌精确落在目标位置。
-void ForcedCardTrick::forceRebuild(Deck& deck, const Deck columns[3],
-                                   int selected, int forcedNumber) {
-    Deck cols[3];
-    for (int c = 0; c < 3; ++c) cols[c] = columns[c];  // 深拷贝
-
-    int forcedCol = -1;
-    int forcedPos = -1;
-    for (int c = 0; c < 3 && forcedCol < 0; ++c) {
-        for (int i = 0; i < cols[c].size(); ++i) {
-            if (cols[c].at(i).number() == forcedNumber) {
-                forcedCol = c;
-                forcedPos = i;
-                break;
-            }
-        }
-    }
-    if (forcedCol < 0) return;  // 牌堆中不含锁定牌，保持原状
-
-    int mid = cols[selected].size() / 2;
-    Card forced = cols[forcedCol].at(forcedPos);
-    cols[forcedCol].at(forcedPos) = cols[selected].at(mid);
-    cols[selected].at(mid) = forced;
+// 收牌规则：把含目标牌的列夹在另外两列中间。
+// 三轮之后目标牌的位置收敛到 (N-1)/2，因此牌面展示与实际收牌完全一致，
+// 观众按看到的牌面即可自行推算出最终结果，不存在"暗换牌"。
+bool ForcedCardTrick::gatherToMiddle(Deck& deck, const Deck columns[3],
+                                     int cardNumber) {
+    int selected = findColumn(columns, cardNumber);
+    if (selected < 0) return false;  // 目标牌不在本局牌堆中，保持原状
 
     Deck others[2];
-    int othersIdx = 0;
+    int idx = 0;
     for (int c = 0; c < 3; ++c) {
-        if (c != selected) others[othersIdx++] = cols[c];
+        if (c != selected) others[idx++] = columns[c];
     }
-    deck.collectColumns(others[0], cols[selected], others[1]);
+    deck.collectColumns(others[0], columns[selected], others[1]);
+    return true;
 }
 
 std::string ForcedCardTrick::name() const {
-    return "迫牌魔术（强制第 7 号牌）";
+    return "迫牌魔术（任意选牌，自动迫位）";
 }
 
 void ForcedCardTrick::play(MagicContext& ctx) {
     const int targetIndex = GameSettings::targetIndexFor(ctx.deck.size());
 
-    std::cout << "\n>>> 迫牌魔术：我已在心中锁定一张牌。\n";
-    std::cout << ">>> 请你在每一轮任意选择一列，我会按你的选择整理牌堆。\n";
-    std::cout << ">>> 提示：锁定的牌是编号为 " << kForcedNumber << " 的牌。\n";
+    // 续玩（读档）时目标牌信息无法持久化，退化为"当前揭示位上的牌"，
+    // 该位置在正常流程里已稳定，属于可接受的兜底。
+    int forcedNumber = (ctx.round > 1) ? ctx.deck.at(targetIndex).number() : 0;
+
+    std::cout << "\n>>> 迫牌魔术：你随便点中一张牌，我让你自己看着它停到第 "
+              << (targetIndex + 1) << " 位。\n";
+    std::cout << ">>> 每轮我都把含这张牌的那一列夹到中间收牌，三轮必到位。\n";
 
     if (ctx.round < 1) ctx.round = 1;
     for (; ctx.round <= 3; ++ctx.round) {
-        std::cout << "\n---------------- 第 " << ctx.round << " 轮 ----------------\n";
+        std::cout << "\n---------------- 第 " << ctx.round
+                  << " 轮 ----------------\n";
 
         Deck columns[3];
         ctx.deck.dealIntoColumns(columns);
         printColumns(columns, ctx.showFaces, ctx.useColor, ctx.animate);
 
-        std::cout << "\n  请选择一列？(1/2/3，P 暂停): ";
-        int selected = readChoice();
-        if (selected == 0) {
-            ctx.interrupted = true;
-            return;
+        int selected = -1;
+        if (forcedNumber == 0) {
+            std::cout << "\n  请点一张牌（列号 行号，如 2 4），P 暂停: ";
+            int col = 0, row = 0;
+            if (!readCardChoice(columns, &col, &row)) {
+                ctx.interrupted = true;
+                return;
+            }
+            selected = col;
+            forcedNumber = columns[col].at(row).number();
+            std::cout << "  [锁定] 你点中的牌是第 " << forcedNumber << " 号牌。\n";
+        } else {
+            selected = findColumn(columns, forcedNumber);
+            if (selected < 0) {
+                std::cout << "  [异常] 目标牌不在牌堆中，本次迫牌中止。\n";
+                ctx.interrupted = true;
+                return;
+            }
         }
-        forceRebuild(ctx.deck, columns, selected - 1, kForcedNumber);
+
+        gatherToMiddle(ctx.deck, columns, forcedNumber);
         if (ctx.recorder != NULL) {
-            ctx.recorder->addStep(ctx.round, columns, selected, ctx.deck);
+            ctx.recorder->addStep(ctx.round, columns, selected + 1, ctx.deck);
         }
-        std::cout << "  [整理中] 按你的选择重新收牌完成。\n";
+        std::cout << "  [整理中] 含目标牌的列已夹到中间，重新收牌完成。\n";
+    }
+
+    // 揭晓前校验：算出来的结果必须真的等于观众点中的那张牌
+    const Card& result = ctx.deck.at(targetIndex);
+    if (result.number() != forcedNumber) {
+        std::cout << "\n  [错误] 迫牌失败：第 " << (targetIndex + 1)
+                  << " 位上不是目标牌，请检查洗牌与发牌逻辑。\n";
     }
 
     if (ctx.animate) {
@@ -134,12 +153,12 @@ void ForcedCardTrick::play(MagicContext& ctx) {
         ConsoleUtil::sleepMs(500);
     }
     std::ostringstream reveal;
-    reveal << "★ 我锁定的牌是 —— 第 " << (targetIndex + 1) << " 张："
-           << ctx.deck.at(targetIndex).toString();
+    reveal << "★ 你点的牌是 —— 第 " << (targetIndex + 1) << " 位上的："
+           << result.toString();
     std::cout << "\n==================================================\n  ";
     ConsoleUtil::printHighlight(reveal.str(), ctx.useColor);
     std::cout << "\n==================================================\n";
-    std::cout << "  逼牌成功了吗？(y/n): ";
+    std::cout << "  这是你点中的那张牌吗？(y/n): ";
     std::string answer;
     std::getline(std::cin, answer);
     ctx.guessedRight = (answer == "y" || answer == "Y");

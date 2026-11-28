@@ -31,6 +31,7 @@ saves_test/
 
 # 排行榜与回放测试临时文件
 ranking_test.txt
+ranking.txt
 CardMagic_new.exe
 replays/
 replays_test/
