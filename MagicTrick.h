@@ -12,9 +12,14 @@ struct MagicContext {
     bool showFaces;         // true=显示牌面 false=只显示位置
     bool interrupted;       // 观众按 P 暂停后置 true
     bool saved;             // 已保存到存档后置 true
+    bool animate;           // 发牌逐张动画开关（阶段三）
+    bool useColor;          // 花色颜色开关（阶段三）
+    int gameMode;           // 0=观众模式 1=魔术师练习模式（阶段三）
+    bool guessedRight;      // 本次魔术观众是否猜中（阶段三计分用）
 
     MagicContext()
-        : round(1), showFaces(true), interrupted(false), saved(false) {}
+        : round(1), showFaces(true), interrupted(false), saved(false),
+          animate(true), useColor(true), gameMode(0), guessedRight(false) {}
 };
 
 // 抽象基类：所有魔术的公共接口

@@ -28,3 +28,7 @@ ipch/
 # 运行时生成的玩家存档
 saves/
 saves_test/
+
+# 排行榜与测试临时文件
+ranking_test.txt
+CardMagic_new.exe

@@ -4,6 +4,8 @@
 #include "ForcedCardTrick.h"
 
 #include <cstdlib>
+#include <chrono>
+#include <iomanip>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -20,14 +22,15 @@ std::unique_ptr<MagicTrick> makeTrick(int type) {
 
 void printHeader() {
     std::cout << "\n==================================================\n";
-    std::cout << "       C++ 扑克牌魔术系统  ·  阶段二\n";
+    std::cout << "       C++ 扑克牌魔术系统  ·  阶段三\n";
     std::cout << "==================================================\n";
 }
 
 }  // namespace
 
 Game::Game()
-    : saveManager_("saves"), trickType_(0), score_(0), showFaces_(true) {}
+    : saveManager_("saves"), scoreManager_("ranking.txt"),
+      trickType_(0), score_(0), showFaces_(true) {}
 
 int Game::readInt(int minVal, int maxVal) {
     int value = 0;
@@ -81,7 +84,42 @@ void Game::pauseMenu(MagicContext& ctx, MagicTrick& trick) {
     }
 }
 
+void Game::settleScore(MagicContext& ctx, double elapsedSeconds) {
+    if (ctx.interrupted) return;  // 暂停退出的局不计分
+
+    std::string mode = (ctx.gameMode == GameSettings::MODE_MAGICIAN)
+                           ? "magician" : "audience";
+    int gained = 0;
+
+    if (ctx.gameMode == GameSettings::MODE_MAGICIAN) {
+        gained = ScoreManager::scoreForSeconds(elapsedSeconds);
+        scoreState_.score += gained;
+        ++scoreState_.playCount;
+        std::cout << "\n  [魔术师模式] 用时 " << std::fixed
+                  << std::setprecision(1) << elapsedSeconds
+                  << " 秒，本次得分 +" << gained << "\n";
+    } else {
+        ScoreManager::applyAudience(scoreState_, ctx.guessedRight);
+        gained = ctx.guessedRight ? 10 : -5;
+        std::cout << "\n  [观众模式] 本次 " << (ctx.guessedRight ? "猜中 +10" : "猜错 -5")
+                  << "，连续猜中 " << scoreState_.streak
+                  << " 次，最高连续 " << scoreState_.bestStreak << " 次\n";
+    }
+
+    score_ = scoreState_.score;
+    scoreManager_.addRecord(playerName_, score_, mode);
+    showScore();
+}
+
+void Game::showScore() const {
+    std::cout << "  [当前积分] " << scoreState_.score
+              << "　累计猜中 " << scoreState_.correctCount << "/"
+              << scoreState_.playCount << "　最高连续 "
+              << scoreState_.bestStreak << "\n";
+}
+
 void Game::playTrick(MagicContext& ctx, MagicTrick& trick) {
+    std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
     while (true) {
         ctx.interrupted = false;
         trick.play(ctx);
@@ -89,12 +127,27 @@ void Game::playTrick(MagicContext& ctx, MagicTrick& trick) {
         pauseMenu(ctx, trick);
         if (ctx.interrupted) break;
     }
+    std::chrono::steady_clock::time_point end = std::chrono::steady_clock::now();
+    double elapsed = std::chrono::duration<double>(end - start).count();
+    settleScore(ctx, elapsed);
 }
 
 void Game::newGame() {
     std::cout << "\n请输入玩家名称: ";
     playerName_ = readLine();
     if (playerName_.empty()) playerName_ = "anonymous";
+
+    scoreState_ = ScoreState();
+    score_ = 0;
+
+    // 牌堆规模选择（15/21/27）
+    std::vector<int> sizes = GameSettings::supportedSizes();
+    std::cout << "选择牌堆规模：\n";
+    for (size_t i = 0; i < sizes.size(); ++i) {
+        std::cout << "  " << (i + 1) << ". " << sizes[i] << " 张牌\n";
+    }
+    int sizeChoice = readInt(1, static_cast<int>(sizes.size()));
+    settings_.setDeckSize(sizes[sizeChoice - 1]);
 
     std::cout << "选择魔术类型：\n";
     std::cout << "  1. " << ClassicTrick().name() << "\n";
@@ -103,11 +156,24 @@ void Game::newGame() {
 
     std::cout << "是否显示牌面？(1=显示 0=隐藏): ";
     showFaces_ = (readInt(0, 1) == 1);
+    settings_.setShowFaces(showFaces_);
+
+    std::cout << "游戏模式：(1=观众模式 2=魔术师练习模式): ";
+    settings_.setGameMode(readInt(1, 2) - 1);
+
+    std::cout << "发牌动画？(1=开 0=关): ";
+    settings_.setAnimate(readInt(0, 1) == 1);
+
+    std::cout << "花色颜色？(1=开 0=关): ";
+    settings_.setUseColor(readInt(0, 1) == 1);
 
     MagicContext ctx;
     ctx.playerName = playerName_;
-    ctx.showFaces = showFaces_;
-    ctx.deck.initNumbers(21);
+    ctx.showFaces = settings_.showFaces();
+    ctx.animate = settings_.animate();
+    ctx.useColor = settings_.useColor();
+    ctx.gameMode = settings_.gameMode();
+    ctx.deck.initNumbers(settings_.deckSize());
 
     std::unique_ptr<MagicTrick> trick = makeTrick(trickType_);
     playTrick(ctx, *trick);
@@ -133,16 +199,27 @@ void Game::continueGame() {
         return;
     }
 
+    // 校验存档牌堆规模合法性，防止损坏存档导致后续越界
+    if (!GameSettings::isValidSize(data.deck.size())) {
+        std::cout << "  [错误] 存档中的牌堆规模不合法（" << data.deck.size()
+                  << " 张），已拒绝读取。\n";
+        return;
+    }
+
     playerName_ = data.playerName;
     trickType_ = data.trickType;
     score_ = data.score;
     showFaces_ = data.showFaces;
+    settings_.setDeckSize(data.deck.size());
+    settings_.setShowFaces(data.showFaces);
 
     MagicContext ctx;
     ctx.playerName = data.playerName;
     ctx.showFaces = data.showFaces;
     ctx.round = data.round;
     ctx.deck = data.deck;
+    ctx.animate = settings_.animate();
+    ctx.useColor = settings_.useColor();
 
     std::unique_ptr<MagicTrick> trick = makeTrick(trickType_);
     playTrick(ctx, *trick);
@@ -155,13 +232,15 @@ void Game::run() {
             std::cout << "  1. 开始新游戏\n";
             std::cout << "  2. 继续游戏（读档）\n";
             std::cout << "  3. 运算符演示\n";
+            std::cout << "  4. 排行榜 TOP 10\n";
             std::cout << "  0. 退出\n";
             std::cout << "  选择: ";
 
-            int choice = readInt(0, 3);
+            int choice = readInt(0, 4);
             if (choice == 0) break;
             if (choice == 1) newGame();
             else if (choice == 2) continueGame();
+            else if (choice == 4) scoreManager_.printRanking();
             else if (choice == 3) {
                 Deck a, b;
                 a.initNumbers(3);

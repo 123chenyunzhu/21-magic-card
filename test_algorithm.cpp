@@ -1,9 +1,11 @@
-// 阶段一/二自动化测试：三轮算法、内存管理、运算符重载、多态、存档
+// 阶段一/二/三自动化测试：三轮算法、内存管理、运算符重载、多态、存档、计分排行榜
 #include "Card.h"
 #include "Deck.h"
 #include "ClassicTrick.h"
 #include "ForcedCardTrick.h"
 #include "SaveManager.h"
+#include "GameSettings.h"
+#include "ScoreManager.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -20,8 +22,9 @@ static int g_failures = 0;
     std::cout << "  [FAIL] 第 " << __LINE__ << " 行断言未通过\n"; \
     ++g_failures; } } while (0)
 
-// 模拟观众每轮都选“包含目标牌的那一列”，返回三轮后目标牌是否落在索引 10
+// 模拟观众每轮都选“包含目标牌的那一列”，返回三轮后目标牌是否落在泛化目标位
 bool runTrick(Deck deck, int targetNumber) {
+    const int targetIndex = GameSettings::targetIndexFor(deck.size());
     for (int round = 0; round < 3; ++round) {
         Deck columns[3];
         deck.dealIntoColumns(columns);
@@ -44,7 +47,7 @@ bool runTrick(Deck deck, int targetNumber) {
         }
         deck.collectColumns(others[0], columns[selected], others[1]);
     }
-    return deck.at(10).number() == targetNumber;
+    return deck.at(targetIndex).number() == targetNumber;
 }
 
 Deck makeSequentialDeck(int n) {
@@ -210,6 +213,102 @@ int main() {
         }
     }
     std::cout << "  [11/11] 迫牌算法 567 种选择组合验证完成\n";
+
+    // 12) GameSettings 合法性检查与目标位纯函数
+    CHECK(GameSettings::isValidSize(15));
+    CHECK(GameSettings::isValidSize(21));
+    CHECK(GameSettings::isValidSize(27));
+    CHECK(!GameSettings::isValidSize(18));   // 3 的倍数但非支持规模
+    CHECK(!GameSettings::isValidSize(20));
+    CHECK(!GameSettings::isValidSize(0));
+    CHECK(GameSettings::targetIndexFor(15) == 7);
+    CHECK(GameSettings::targetIndexFor(21) == 10);
+    CHECK(GameSettings::targetIndexFor(27) == 13);
+    {
+        GameSettings gs;
+        gs.setDeckSize(18);                  // 非法值应被忽略
+        CHECK(gs.deckSize() == 21);
+        gs.setDeckSize(27);
+        CHECK(gs.deckSize() == 27);
+    }
+    std::cout << "  [12/12] GameSettings 合法性检查与目标位纯函数测试完成\n";
+
+    // 13) 规模泛化：15/21/27 三种规模，逐一验证所有目标牌三轮后落在 (N-1)/2
+    {
+        int sizes[3] = { 15, 21, 27 };
+        for (int k = 0; k < 3; ++k) {
+            int n = sizes[k];
+            int targetIdx = GameSettings::targetIndexFor(n);
+            for (int target = 1; target <= n; ++target) {
+                CHECK(runTrick(makeSequentialDeck(n), target));
+            }
+            // 迫牌：在该规模下对锁定牌号为 n 的情况做全选择组合抽样
+            int forced = n;  // 边界编号，确保在牌堆内
+            for (int s1 = 0; s1 < 3; ++s1) {
+                for (int s2 = 0; s2 < 3; ++s2) {
+                    for (int s3 = 0; s3 < 3; ++s3) {
+                        Deck d = makeSequentialDeck(n);
+                        int choices[3] = { s1, s2, s3 };
+                        for (int r = 0; r < 3; ++r) {
+                            Deck cols[3];
+                            d.dealIntoColumns(cols);
+                            ForcedCardTrick::forceRebuild(d, cols, choices[r], forced);
+                        }
+                        CHECK(d.at(targetIdx).number() == forced);
+                    }
+                }
+            }
+        }
+    }
+    std::cout << "  [13/13] 15/21/27 规模泛化测试完成（全目标 + 迫牌 3³ 组合）\n";
+
+    // 14) 观众模式计分规则：猜中+10连击+1，猜错-5连击清零
+    {
+        ScoreState st;
+        ScoreManager::applyAudience(st, true);
+        CHECK(st.score == 10 && st.streak == 1 && st.bestStreak == 1);
+        ScoreManager::applyAudience(st, true);
+        CHECK(st.score == 20 && st.streak == 2 && st.bestStreak == 2);
+        ScoreManager::applyAudience(st, false);
+        CHECK(st.score == 15 && st.streak == 0 && st.bestStreak == 2);
+        ScoreManager::applyAudience(st, true);
+        CHECK(st.score == 25 && st.streak == 1 && st.bestStreak == 2);
+        CHECK(st.correctCount == 3 && st.playCount == 4);
+    }
+    // 魔术师模式计分：60秒内满分60，越大越低，最低10
+    CHECK(ScoreManager::scoreForSeconds(0) == 60);
+    CHECK(ScoreManager::scoreForSeconds(10) == 50);
+    CHECK(ScoreManager::scoreForSeconds(30) == 30);
+    CHECK(ScoreManager::scoreForSeconds(59) == 10);
+    CHECK(ScoreManager::scoreForSeconds(120) == 10);
+    std::cout << "  [14/14] 计分规则（观众连击 + 魔术师计时）测试完成\n";
+
+    // 15) 排行榜：写入、降序、前10截断、重启后读取一致性
+    {
+        const std::string file = "ranking_test.txt";
+        std::remove(file.c_str());
+        ScoreManager sm(file);
+        // 写入 12 条，验证只保留前 10
+        for (int i = 0; i < 12; ++i) {
+            std::ostringstream name;
+            name << "P" << i;
+            CHECK(sm.addRecord(name.str(), i * 5, "audience"));
+        }
+        std::vector<RankEntry> entries = sm.loadRanking();
+        CHECK(entries.size() == 10);
+        CHECK(entries[0].name == "P11" && entries[0].score == 55);  // 最高分
+        CHECK(entries[9].name == "P2" && entries[9].score == 10);   // 第10名
+        // 降序校验
+        for (size_t i = 1; i < entries.size(); ++i) {
+            CHECK(entries[i - 1].score >= entries[i].score);
+        }
+        // 模拟重启：新建实例重新读取
+        ScoreManager sm2(file);
+        std::vector<RankEntry> again = sm2.loadRanking();
+        CHECK(again.size() == 10 && again[0].score == 55);
+        std::remove(file.c_str());
+    }
+    std::cout << "  [15/15] 排行榜排序/截断/持久化测试完成\n";
 
     if (g_failures == 0) {
         std::cout << "\n结果：全部通过 ✅\n";

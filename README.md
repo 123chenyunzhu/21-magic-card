@@ -14,6 +14,20 @@
   - `Deck` 的 `+`（合并）、`*`（复制）、`+=` 运算符重载
   - `SaveManager` 存档系统：玩家独立存档、文件名安全化、进度恢复
   - 暂停（P）/ 保存退出（S）/ 恢复（R）交互
+- **阶段三（已完成并验证）**：高级功能
+  - `GameSettings` 参数化：15/21/27 张牌，目标位由纯函数 `(N-1)/2` 数学推导
+  - 隐藏牌面模式、发牌逐张动画、花色颜色（红桃/方块红色，黑桃/梅花白色）
+  - 双计分模式：观众模式（猜中+10/猜错-5，连续猜中统计）、魔术师模式（按用时计分）
+  - `ScoreManager` 排行榜 TOP 10，`ranking.txt` 文件持久化，重启可读
+  - UTF-8 控制台适配、`bad_alloc` / `ios_base::failure` 异常处理与友好提示
+
+## 泛化算法说明
+
+三轮收牌把目标牌位置 `p` 映射为 `m + floor(p/3)`（`m = N/3`，选中列置中）。
+解不动点 `p = m + floor(p/3)`，对 `N = 3m` 得 `p = (N-1)/2`：
+- 15 张 → 第 8 位（索引 7）
+- 21 张 → 第 11 位（索引 10）
+- 27 张 → 第 14 位（索引 13）
 
 ## 目录结构
 
@@ -22,13 +36,18 @@ CardMagic/
 ├── Card.h / Card.cpp              单张牌
 ├── Deck.h / Deck.cpp              牌堆与动态内存管理、运算符重载
 ├── MagicTrick.h                   抽象基类与上下文
-├── ClassicTrick.h / .cpp          经典 21 张牌魔术
+├── ClassicTrick.h / .cpp          经典 N 张牌魔术
 ├── ForcedCardTrick.h / .cpp       迫牌魔术
 ├── SaveManager.h / .cpp           存档管理
+├── GameSettings.h / .cpp          参数设置与泛化目标位
+├── ScoreManager.h / .cpp          计分与排行榜
+├── ConsoleUtil.h / .cpp           控制台美化（颜色/动画/延时）
 ├── Game.h / .cpp                  主控与多态调度
 ├── main.cpp                       程序入口
 ├── test_algorithm.cpp             自动化测试
 ├── build.bat                      MSVC 编译脚本
+├── saves/                         玩家存档（运行时生成）
+├── ranking.txt                    排行榜（运行时生成）
 └── .gitignore
 ```
 
@@ -40,12 +59,21 @@ build.bat
 CardMagic.exe
 ```
 
+编译命令等价形式（需先运行 vcvars64.bat）：
+```bat
+cl /EHsc /utf-8 /nologo /Fe:CardMagic.exe main.cpp Card.cpp Deck.cpp ^
+   ClassicTrick.cpp ForcedCardTrick.cpp SaveManager.cpp Game.cpp ^
+   GameSettings.cpp ScoreManager.cpp ConsoleUtil.cpp
+```
+
 ## 测试
 
 ```bat
 test_algorithm.exe
 ```
 
-测试覆盖：21 张牌全目标定位、100 轮随机洗牌、深拷贝/自赋值、`>>` 非法输入恢复、
-扑克牌去重、发牌规则、`+`/`*`/`+=` 运算符、多态虚析构、存档读写、
-迫牌算法 567 种选择组合（21 目标 × 3³）。全部通过。
+共 15 组测试全部通过，覆盖：21 张牌全目标定位、100 轮随机洗牌、深拷贝/自赋值、
+`>>` 非法输入恢复、扑克牌去重、发牌规则、`+`/`*`/`+=` 运算符、多态虚析构、
+存档读写、迫牌算法 567 种选择组合、GameSettings 合法性检查、
+15/21/27 规模泛化（全目标 + 迫牌 3³ 组合）、观众/魔术师计分规则、
+排行榜排序/截断/持久化。

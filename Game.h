@@ -3,6 +3,8 @@
 
 #include "MagicTrick.h"
 #include "SaveManager.h"
+#include "GameSettings.h"
+#include "ScoreManager.h"
 #include <memory>
 #include <string>
 
@@ -10,10 +12,13 @@
 class Game {
 private:
     SaveManager saveManager_;
+    ScoreManager scoreManager_;
+    GameSettings settings_;
     std::string playerName_;
     int trickType_;
     int score_;
     bool showFaces_;
+    ScoreState scoreState_;   // 当前计分状态
 
     int readInt(int minVal, int maxVal);
     std::string readLine();
@@ -21,6 +26,8 @@ private:
     void continueGame();
     void playTrick(MagicContext& ctx, MagicTrick& trick);
     void pauseMenu(MagicContext& ctx, MagicTrick& trick);
+    void settleScore(MagicContext& ctx, double elapsedSeconds);
+    void showScore() const;
 
 public:
     Game();

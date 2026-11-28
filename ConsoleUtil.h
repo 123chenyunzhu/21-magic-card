@@ -1,0 +1,27 @@
+#ifndef CONSOLEUTIL_H
+#define CONSOLEUTIL_H
+
+#include <string>
+
+// 控制台美化工具：花色颜色、逐张动画、延时
+class ConsoleUtil {
+public:
+    // 依据花色编号输出牌面：0黑桃/2梅花=白色，1红桃/3方块=红色
+    // enabled=false 时退化为普通输出
+    static void printCard(const std::string& text, int suit, bool enabled);
+
+    // 逐张打印一串牌，每张之间延时（毫秒）。enabled=false 时一次打印全部
+    static void printDealLine(const std::string& cardsText, bool animate, int delayMs);
+
+    // 显示一张牌的文字（带颜色），用于动画中的单张
+    static void printCardAnimated(const std::string& text, int suit,
+                                  bool enabled, bool animate, int delayMs);
+
+    // 延时指定毫秒
+    static void sleepMs(int ms);
+
+    // 醒目提示（青色加亮）
+    static void printHighlight(const std::string& text, bool enabled);
+};
+
+#endif // CONSOLEUTIL_H

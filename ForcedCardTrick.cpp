@@ -6,6 +6,8 @@
 #include <string>
 
 #include "Deck.h"
+#include "GameSettings.h"
+#include "ConsoleUtil.h"
 
 namespace {
 
@@ -18,7 +20,8 @@ bool containsCard(const Deck& deck, int number) {
     return false;
 }
 
-void printColumns(const Deck columns[3], bool showFaces) {
+void printColumns(const Deck columns[3], bool showFaces, bool useColor,
+                  bool animate) {
     const int rows = columns[0].size();
     std::cout << "\n  " << std::left << std::setw(12) << "第 1 列"
               << std::setw(12) << "第 2 列" << "第 3 列\n";
@@ -26,13 +29,21 @@ void printColumns(const Deck columns[3], bool showFaces) {
     for (int r = 0; r < rows; ++r) {
         std::cout << "  ";
         for (int c = 0; c < 3; ++c) {
+            const Card& card = columns[c].at(r);
             std::ostringstream oss;
+            std::string text;
             if (showFaces) {
-                oss << columns[c].at(r).toString();
+                text = card.toString();
             } else {
                 oss << "第 " << (r + 1) << " 张";
+                text = oss.str();
             }
-            std::cout << std::left << std::setw(12) << oss.str();
+            int suit = (showFaces && useColor) ? card.suit() : 0;
+            bool colored = showFaces && useColor;
+            ConsoleUtil::printCardAnimated(text, suit, colored, animate, 12);
+            int pad = 12 - static_cast<int>(text.size());
+            if (pad < 0) pad = 0;
+            std::cout << std::string(pad, ' ');
         }
         std::cout << "\n";
     }
@@ -90,7 +101,7 @@ std::string ForcedCardTrick::name() const {
 }
 
 void ForcedCardTrick::play(MagicContext& ctx) {
-    const int targetIndex = (ctx.deck.size() - 1) / 2;
+    const int targetIndex = GameSettings::targetIndexFor(ctx.deck.size());
 
     std::cout << "\n>>> 迫牌魔术：我已在心中锁定一张牌。\n";
     std::cout << ">>> 请你在每一轮任意选择一列，我会按你的选择整理牌堆。\n";
@@ -102,7 +113,7 @@ void ForcedCardTrick::play(MagicContext& ctx) {
 
         Deck columns[3];
         ctx.deck.dealIntoColumns(columns);
-        printColumns(columns, ctx.showFaces);
+        printColumns(columns, ctx.showFaces, ctx.useColor, ctx.animate);
 
         std::cout << "\n  请选择一列？(1/2/3，P 暂停): ";
         int selected = readChoice();
@@ -114,14 +125,21 @@ void ForcedCardTrick::play(MagicContext& ctx) {
         std::cout << "  [整理中] 按你的选择重新收牌完成。\n";
     }
 
+    if (ctx.animate) {
+        std::cout << "\n  [揭晓中] ";
+        ConsoleUtil::sleepMs(500);
+    }
+    std::ostringstream reveal;
+    reveal << "★ 我锁定的牌是 —— 第 " << (targetIndex + 1) << " 张："
+           << ctx.deck.at(targetIndex).toString();
+    std::cout << "\n==================================================\n  ";
+    ConsoleUtil::printHighlight(reveal.str(), ctx.useColor);
     std::cout << "\n==================================================\n";
-    std::cout << "  ★ 我锁定的牌是 —— 第 " << (targetIndex + 1) << " 张："
-              << ctx.deck.at(targetIndex).toString() << "\n";
-    std::cout << "==================================================\n";
     std::cout << "  逼牌成功了吗？(y/n): ";
     std::string answer;
     std::getline(std::cin, answer);
-    if (answer == "y" || answer == "Y") {
+    ctx.guessedRight = (answer == "y" || answer == "Y");
+    if (ctx.guessedRight) {
         std::cout << "  ✨ 迫牌成功！\n\n";
     } else {
         std::cout << "  ( 本次迫牌未达到预期。\n\n";
