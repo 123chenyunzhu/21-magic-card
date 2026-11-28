@@ -51,6 +51,8 @@ CardMagic/
 ├── GameSettings.h / .cpp          参数设置与泛化目标位
 ├── ScoreManager.h / .cpp          计分与排行榜
 ├── ConsoleUtil.h / .cpp           控制台美化（颜色/动画/延时）
+├── TableView.h / .cpp             三列牌面渲染（魔术与回放共用）
+├── RoundLoop.h / .cpp             三轮回合骨架 + 选列策略 seam
 ├── ReplayManager.h / .cpp         魔术过程录制与回放
 ├── Game.h / .cpp                  主控与多态调度
 ├── main.cpp                       程序入口
@@ -85,7 +87,8 @@ MinGW 版本显式加 `-luser32`，因为音效用的是 `Beep` / `MessageBeep`�
 ```bat
 cl /EHsc /MT /utf-8 /nologo /Fe:CardMagic.exe main.cpp Card.cpp Deck.cpp ^
    ClassicTrick.cpp ForcedCardTrick.cpp SaveManager.cpp Game.cpp ^
-   GameSettings.cpp ScoreManager.cpp ConsoleUtil.cpp ReplayManager.cpp
+   GameSettings.cpp ScoreManager.cpp ConsoleUtil.cpp ReplayManager.cpp ^
+   RoundLoop.cpp TableView.cpp
 ```
 
 ## 测试
@@ -94,8 +97,8 @@ cl /EHsc /MT /utf-8 /nologo /Fe:CardMagic.exe main.cpp Card.cpp Deck.cpp ^
 test_algorithm.exe
 ```
 
-共 16 组测试全部通过，覆盖：21 张牌全目标定位、100 轮随机洗牌、深拷贝/自赋值、
+共 18 组测试全部通过，覆盖：21 张牌全目标定位、100 轮随机洗牌、深拷贝/自赋值、
 `>>` 非法输入恢复、扑克牌去重、发牌规则、`+`/`*`/`+=` 运算符、多态虚析构、
 存档读写、迫牌算法全目标自动迫位、GameSettings 合法性检查、
 15/21/27 规模泛化（全目标 + 迫牌全牌面）、观众/魔术师计分规则、
-排行榜排序/截断/持久化、录制回放持久化与数据一致性。
+排行榜排序/截断/持久化、录制回放持久化与数据一致性、`RoundLoop` 注入式三轮骨架、`TableView` 隐藏模式与暂停中断。

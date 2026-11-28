@@ -7,6 +7,8 @@
 #include "GameSettings.h"
 #include "ScoreManager.h"
 #include "ReplayManager.h"
+#include "RoundLoop.h"
+#include "TableView.h"
 
 #include <cstdlib>
 #include <direct.h>
@@ -397,6 +399,107 @@ int main() {
         rmdir("replays_test");
     }
     std::cout << "  [16/16] 录制回放持久化与数据一致性测试完成\n";
+
+    // 17) RoundLoop：注入式策略 adapter，不碰 cin/cout 也能跑完三轮并收敛
+    {
+        class TargetChooser : public ColumnChooser {
+        public:
+            explicit TargetChooser(int target) : target_(target) {}
+            virtual ColumnChoice choose(int, const Deck columns[3], MagicContext&) {
+                for (int c = 0; c < 3; ++c) {
+                    for (int i = 0; i < columns[c].size(); ++i) {
+                        if (columns[c].at(i).number() == target_) {
+                            return ColumnChoice::pick(c);
+                        }
+                    }
+                }
+                return ColumnChoice::pause();
+            }
+        private:
+            int target_;
+        };
+
+        MagicContext ctx;
+        ctx.deck = makeSequentialDeck(21);
+        ctx.showFaces = true;
+        ctx.animate = false;
+        ctx.useColor = false;
+        ctx.sound = false;
+        TargetChooser chooser(7);
+        RoundLoop loop;
+        std::ostringstream out;
+        loop.run(ctx, chooser, out);
+
+        CHECK(ctx.round == 4);                 // 三轮跑完，未暂停
+        CHECK(!ctx.interrupted);
+        CHECK(ctx.deck.size() == 21);
+        CHECK(out.str().find("第 1 轮") != std::string::npos);
+        CHECK(out.str().find("第 3 轮") != std::string::npos);
+        // 与"每轮只收目标牌所在列"的独立模拟逐位比对
+        Deck expect = makeSequentialDeck(21);
+        for (int r = 0; r < 3; ++r) {
+            Deck cols[3];
+            expect.dealIntoColumns(cols);
+            int sel = -1;
+            for (int c = 0; c < 3 && sel < 0; ++c) {
+                for (int i = 0; i < cols[c].size(); ++i) {
+                    if (cols[c].at(i).number() == 7) { sel = c; break; }
+                }
+            }
+            Deck others[2];
+            int idx = 0;
+            for (int c = 0; c < 3; ++c) {
+                if (c != sel) others[idx++] = cols[c];
+            }
+            expect.collectColumns(others[0], cols[sel], others[1]);
+        }
+        for (int i = 0; i < 21; ++i) {
+            CHECK(ctx.deck.at(i).number() == expect.at(i).number());
+        }
+        CHECK(ctx.deck.at(GameSettings::targetIndexFor(21)).number() == 7);
+    }
+    std::cout << "  [17/17] RoundLoop 三轮骨架（注入流 + 策略 adapter）测试完成\n";
+
+    // 18) TableView 隐藏模式与 RoundLoop 暂停中断
+    {
+        Deck d = makeSequentialDeck(9);
+        Deck cols[3];
+        d.dealIntoColumns(cols);
+
+        std::ostringstream faces;
+        TableView view;
+        view.render(cols, TableViewOptions(true, false, false), faces);
+        CHECK(faces.str().find("9") != std::string::npos);   // 显示牌面时能看到 9
+        CHECK(faces.str().find("第 1 列") != std::string::npos);
+
+        std::ostringstream hidden;
+        view.render(cols, TableViewOptions(false, false, false), hidden);
+        CHECK(hidden.str().find("第 3 张") != std::string::npos);   // 隐藏模式只显示位置
+        CHECK(hidden.str().find(" 9 ") == std::string::npos);
+
+        class PauseAtRound2 : public ColumnChooser {
+        public:
+            virtual ColumnChoice choose(int round, const Deck columns[3],
+                                        MagicContext&) {
+                if (round == 2) return ColumnChoice::pause();
+                return ColumnChoice::pick(1);
+            }
+        };
+
+        MagicContext ctx;
+        ctx.deck = makeSequentialDeck(21);
+        ctx.animate = false;
+        ctx.useColor = false;
+        ctx.sound = false;
+        PauseAtRound2 chooser;
+        RoundLoop loop;
+        std::ostringstream out;
+        loop.run(ctx, chooser, out);
+        CHECK(ctx.interrupted);
+        CHECK(ctx.round == 2);              // 停在第 2 轮，恢复后从这里重跑
+        CHECK(ctx.deck.size() == 21);
+    }
+    std::cout << "  [18/18] TableView 隐藏模式与暂停中断测试完成\n";
 
     if (g_failures == 0) {
         std::cout << "\n结果：全部通过 ✅\n";

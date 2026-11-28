@@ -1,6 +1,7 @@
 #include "ReplayManager.h"
 
 #include "ConsoleUtil.h"
+#include "TableView.h"
 
 #include <cctype>
 #include <cstdlib>
@@ -222,28 +223,8 @@ std::string ReplayManager::displayName(const std::string& file) const {
 void ReplayManager::printStep(std::ostream& os, const ReplayStep& step,
                               bool showFaces, bool useColor) {
     os << "\n  ---- 第 " << step.round << " 轮：发牌后 ----\n";
-    const int rows = step.columns[0].size();
-    os << "  " << std::left << std::setw(12) << "第 1 列"
-       << std::setw(12) << "第 2 列" << "第 3 列\n";
-    for (int r = 0; r < rows; ++r) {
-        os << "  ";
-        for (int c = 0; c < 3; ++c) {
-            std::string text;
-            if (showFaces) {
-                text = step.columns[c].at(r).toString();
-            } else {
-                std::ostringstream oss;
-                oss << "第 " << (r + 1) << " 张";
-                text = oss.str();
-            }
-            int suit = (showFaces && useColor) ? step.columns[c].at(r).suit() : 0;
-            ConsoleUtil::printCard(text, suit, showFaces && useColor);
-            int pad = 12 - static_cast<int>(text.size());
-            if (pad < 0) pad = 0;
-            os << std::string(pad, ' ');
-        }
-        os << "\n";
-    }
+    TableView view;
+    view.render(step.columns, TableViewOptions(showFaces, useColor, false), os);
     os << "  >>> 观众选择了第 " << step.selected << " 列\n";
 }
 

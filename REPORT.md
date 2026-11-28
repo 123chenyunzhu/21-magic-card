@@ -78,6 +78,9 @@
 | `GameSettings` | 参数设置：牌堆规模合法性、目标位纯函数 |
 | `ScoreManager` | 计分规则与排行榜持久化 |
 | `ConsoleUtil` | 控制台美化：花色颜色、动画、延时、高亮、音效 |
+| `TableView` | 三列牌面渲染：魔术进行中与回放共用，支持隐藏牌面/着色/动画 |
+| `RoundLoop` | 三轮回合骨架：发牌 → 显示 → 取列 → 收牌 → 录音 → 音效 → 提示 |
+| `ColumnChooser` | 抽象基类：每轮由谁决定"选哪一列"，由魔术派生类提供具体策略 |
 | `ReplayRecorder` / `ReplayManager` | 魔术过程录制与回放 |
 | `Game` | 主控：菜单、多态调度、暂停恢复、各模块集成 |
 
@@ -87,15 +90,23 @@
 MagicTrick (抽象基类，虚析构)
 ├── ClassicTrick
 └── ForcedCardTrick
+
+ColumnChooser (抽象基类，选列策略)
+├── AudienceChooser   （ClassicTrick 内部：读观众选的 1/2/3）
+└── ForceChooser      （ForcedCardTrick 内部：定位目标牌所在列）
 ```
 
-`Game` 通过 `std::unique_ptr<MagicTrick>` 持有基类指针，运行时选择具体子类，通过虚函数 `play()` 调用，实现多态。
+`Game` 通过 `std::unique_ptr<MagicTrick>` 持有基类指针，运行时选择具体子类，通过虚函数 `play()` 调用，实现多态。两个魔术都只负责"选列策略"与揭晓文案，三轮骨架统一由 `RoundLoop` 承担。
 
 ### 3.3 关键类说明
 
 **Card**：数据成员 `number_`（唯一编号）、`suit_`（花色 0~3）、`rank_`（点数 1~13）、`mode_`（显示模式）全部 private。`==`/`!=` 按唯一编号比较，保证任意两张牌可判定异同。
 
 **Deck**：核心是 `Card** cards_` 动态指针数组，每个元素指向独立的 `Card` 对象。`initNumbers(n)` 生成 1~n 的唯一编号并洗牌；`initPoker(n)` 从 52 张标准牌中随机抽 n 张。`dealIntoColumns` 按 `i % 3` 发到三列；`collectColumns` 按 left→middle→right 顺序收牌。
+
+**RoundLoop / ColumnChooser**：三轮回合骨架（发牌、显示、取列、收牌、录音、音效、整理提示）只在 `RoundLoop` 里实现一次。两个魔术通过 `ColumnChooser` 的派生类提供"这一轮选哪一列"：`AudienceChooser` 读观众输入，`ForceChooser` 自动定位目标牌。`RoundLoop` 接受输出流参数，测试可用 `ostringstream` 驱动三轮并逐位比对牌序。
+
+**TableView**：三列牌面渲染原本在经典魔术、迫牌魔术、回放中各写一份，现统一到 `TableView`；隐藏牌面、花色着色、逐张动画由 `TableViewOptions` 控制，回放复用同一实现。
 
 **MagicContext**：作为"数据总线"，在魔术执行中携带所有状态。阶段四新增 `recorder` 指针，用于可选录制。
 
@@ -176,7 +187,7 @@ p* = m + floor(p* / 3)
 
 ## 7. 测试结果
 
-自动化测试程序 `test_algorithm.exe` 共 **16 组测试全部通过**：
+自动化测试程序 `test_algorithm.exe` 共 **18 组测试全部通过**：
 
 | 编号 | 测试内容 |
 |---|---|
@@ -196,6 +207,8 @@ p* = m + floor(p* / 3)
 | 14 | 计分规则（观众连击 + 魔术师计时） |
 | 15 | 排行榜排序/截断/持久化 |
 | 16 | 录制回放持久化与数据一致性 |
+| 17 | `RoundLoop` 三轮骨架：注入式选列策略、输出流可替换、与独立模拟逐位一致 |
+| 18 | `TableView` 隐藏牌面模式；`RoundLoop` 中途暂停时停在第 2 轮且牌堆未被改动 |
 
 ### 7.1 与任务书"第四部分：测试说明"逐条对应
 

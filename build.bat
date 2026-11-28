@@ -19,8 +19,8 @@ if not defined VCVARS (
 call "%VCVARS%" >nul
 
 :manual
-set "SRCS=main.cpp Card.cpp Deck.cpp ClassicTrick.cpp ForcedCardTrick.cpp SaveManager.cpp Game.cpp GameSettings.cpp ScoreManager.cpp ConsoleUtil.cpp ReplayManager.cpp"
-set "TESTSRCS=test_algorithm.cpp Card.cpp Deck.cpp ClassicTrick.cpp ForcedCardTrick.cpp SaveManager.cpp GameSettings.cpp ScoreManager.cpp ConsoleUtil.cpp ReplayManager.cpp"
+set "SRCS=main.cpp Card.cpp Deck.cpp ClassicTrick.cpp ForcedCardTrick.cpp SaveManager.cpp Game.cpp GameSettings.cpp ScoreManager.cpp ConsoleUtil.cpp ReplayManager.cpp RoundLoop.cpp TableView.cpp"
+set "TESTSRCS=test_algorithm.cpp Card.cpp Deck.cpp ClassicTrick.cpp ForcedCardTrick.cpp SaveManager.cpp GameSettings.cpp ScoreManager.cpp ConsoleUtil.cpp ReplayManager.cpp RoundLoop.cpp TableView.cpp"
 
 echo [1/2] 编译 CardMagic.exe ...
 cl /EHsc /MT /utf-8 /nologo /Fe:CardMagic.exe %SRCS%
