@@ -6,6 +6,7 @@
 #include <iostream>
 #include <new>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 Deck::Deck() : cards_(NULL), capacity_(0), count_(0), lastChoice_(0) {}
@@ -228,24 +229,23 @@ std::ostream& operator<<(std::ostream& os, const Deck& deck) {
 }
 
 std::istream& operator>>(std::istream& is, Deck& deck) {
-    int choice = 0;
+    // 逐次读取一个记号：1/2/3 为合法列号，P 表示暂停（lastChoice_=0），
+    // 其余输入循环提示，直到读到合法值或输入流结束。
+    std::string token;
     while (true) {
-        if (is >> choice) {
-            if (choice >= 1 && choice <= 3) {
-                deck.lastChoice_ = choice;
-                return is;
-            }
-            std::cout << "  [提示] 只能输入 1、2 或 3，请重新输入: ";
-        } else {
-            if (is.eof()) {
-                is.clear();
-                std::cout << "\n  [提示] 输入已结束，默认选择第 1 列。\n";
-                deck.lastChoice_ = 1;
-                return is;
-            }
+        if (!(is >> token)) {
             is.clear();
-            is.ignore(1024, '\n');
-            std::cout << "  [提示] 输入无效（需为数字），请重新输入 1/2/3: ";
+            deck.lastChoice_ = 0;      // 输入结束按暂停处理，避免死循环
+            return is;
         }
+        if (token == "P" || token == "p") {
+            deck.lastChoice_ = 0;
+            return is;
+        }
+        if (token.size() == 1 && token[0] >= '1' && token[0] <= '3') {
+            deck.lastChoice_ = token[0] - '0';
+            return is;
+        }
+        std::cout << "  [提示] 只能输入 1、2、3，或输入 P 暂停，请重新输入: ";
     }
 }

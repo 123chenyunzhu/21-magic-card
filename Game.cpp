@@ -70,6 +70,7 @@ void Game::pauseMenu(MagicContext& ctx, MagicTrick& trick) {
         data.round = ctx.round;
         data.showFaces = ctx.showFaces;
         data.score = score_;
+        data.forcedNumber = ctx.forcedNumber;
         if (saveManager_.save(data)) {
             std::cout << "  [已保存] 进度写入存档。\n";
             ctx.saved = true;
@@ -261,6 +262,10 @@ void Game::continueGame() {
     ctx.useColor = settings_.useColor();
     ctx.sound = settings_.sound();
     ctx.gameMode = settings_.gameMode();
+    ctx.forcedNumber = data.forcedNumber;
+    if (ctx.forcedNumber < 0 || ctx.forcedNumber > data.deck.size()) {
+        ctx.forcedNumber = 0;   // 存档被篡改时退化为重新选牌
+    }
 
     std::cout << "音效？(1=开 0=关): ";
     settings_.setSound(readInt(0, 1) == 1);

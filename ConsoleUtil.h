@@ -31,6 +31,10 @@ public:
 
     // 醒目提示（青色加亮）
     static void printHighlight(const std::string& text, bool enabled);
+
+    // 阶段提示动画：输出文字后逐点打印省略号，animate=false 时直接换行
+    static void printProgress(const std::string& text, bool animate,
+                              int cycles = 3, int delayMs = 220);
 };
 
 #endif // CONSOLEUTIL_H

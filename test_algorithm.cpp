@@ -102,12 +102,18 @@ int main() {
     }
     std::cout << "  [3/6] 拷贝构造 / 赋值 / 自赋值测试完成\n";
 
-    // 4) >> 运算符：字母、越界数字后仍能读到合法列号
+    // 4) >> 运算符：字母、越界数字后仍能读到合法列号；输入 P 视为暂停
     {
         std::istringstream iss("abc\n9\n2\n");
         Deck d;
         iss >> d;
         CHECK(d.lastChoice() == 2);
+    }
+    {
+        std::istringstream iss("P\n");
+        Deck d;
+        iss >> d;
+        CHECK(d.lastChoice() == 0);       // 0 = 暂停，交由调用方处理
     }
     std::cout << "  [4/6] >> 运算符非法输入恢复测试完成\n";
 
@@ -179,6 +185,7 @@ int main() {
         data.round = 3;
         data.showFaces = false;
         data.score = 88;
+        data.forcedNumber = 13;          // 迫牌目标牌号必须随存档一起恢复
 
         CHECK(sm.save(data));
         CHECK(sm.exists("test_player"));
@@ -189,6 +196,7 @@ int main() {
         CHECK(loaded.deck.at(10).number() == 11);
         CHECK(loaded.trickType == 1 && loaded.round == 3);
         CHECK(loaded.showFaces == false && loaded.score == 88);
+        CHECK(loaded.forcedNumber == 13);
 
         std::vector<std::string> players = sm.listPlayers();
         CHECK(!players.empty());

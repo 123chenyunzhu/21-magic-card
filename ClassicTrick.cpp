@@ -4,7 +4,6 @@
 #include <iostream>
 #include <limits>
 #include <sstream>
-
 #include "Deck.h"
 #include "GameSettings.h"
 #include "ConsoleUtil.h"
@@ -43,19 +42,6 @@ void printColumns(const Deck columns[3], bool showFaces, bool useColor,
     }
 }
 
-// 返回 1/2/3；P=暂停，返回 0
-int readChoice() {
-    while (true) {
-        std::string line;
-        if (!std::getline(std::cin, line)) return 0;
-        if (line == "P" || line == "p") return 0;
-        if (line == "1" || line == "2" || line == "3") {
-            return line[0] - '0';
-        }
-        std::cout << "  [提示] 请输入 1 / 2 / 3，或输入 P 暂停: ";
-    }
-}
-
 void rebuild(Deck& deck, const Deck columns[3], int selected) {
     Deck others[2];
     int idx = 0;
@@ -84,7 +70,9 @@ void ClassicTrick::play(MagicContext& ctx) {
         ConsoleUtil::soundDeal(ctx.sound);
 
         std::cout << "\n  记住的牌在第几列？(1/2/3，P 暂停): ";
-        int selected = readChoice();
+        std::cin >> ctx.deck;                  // 走 Deck 重载的 >>：非法输入自动重问
+        std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+        int selected = ctx.deck.lastChoice();   // 0 表示观众暂停
         if (selected == 0) {
             ctx.interrupted = true;
             return;
@@ -94,12 +82,12 @@ void ClassicTrick::play(MagicContext& ctx) {
         if (ctx.recorder != NULL) {
             ctx.recorder->addStep(ctx.round, columns, selected, ctx.deck);
         }
-        std::cout << "  [整理中] 已将该列放到中间，重新收牌完成。\n";
+        ConsoleUtil::printProgress("[整理中] 已将该列放到中间，收牌完成",
+                                   ctx.animate);
     }
 
     if (ctx.animate) {
-        std::cout << "\n  [揭晓中] ";
-        ConsoleUtil::sleepMs(500);
+        ConsoleUtil::printProgress("[揭晓中]", true, 3, 200);
     }
     std::ostringstream reveal;
     reveal << "★ 魔术揭晓：第 " << (targetIndex + 1) << " 张牌是 —— "

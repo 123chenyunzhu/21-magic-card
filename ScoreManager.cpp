@@ -122,6 +122,9 @@ void ScoreManager::printRanking() const {
     std::cout << "  " << std::left << std::setw(6) << "名次"
               << std::setw(20) << "玩家" << std::setw(10) << "分数" << "模式\n";
     std::cout << "  ------------------------------------------------\n";
+    // 排序后第一条即历史最高分，单独标出
+    std::cout << "  历史最高分：" << entries[0].score << "（"
+              << entries[0].name << "）\n\n";
     for (size_t i = 0; i < entries.size(); ++i) {
         std::cout << "  " << std::left << std::setw(6) << (i + 1)
                   << std::setw(20) << entries[i].name

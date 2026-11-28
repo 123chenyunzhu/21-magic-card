@@ -13,9 +13,10 @@ struct SaveData {
     int round;          // 1~3
     bool showFaces;
     int score;
+    int forcedNumber;   // 迫牌魔术的目标牌编号（经典魔术为 0）
 
     SaveData()
-        : trickType(0), round(1), showFaces(true), score(0) {}
+        : trickType(0), round(1), showFaces(true), score(0), forcedNumber(0) {}
 };
 
 // 存档管理：每个玩家一个独立文件，文件名做安全化处理

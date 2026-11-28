@@ -13,14 +13,14 @@
   - `MagicTrick` 抽象基类 + `ClassicTrick` / `ForcedCardTrick` 多态调度
   - `Deck` 的 `+`（合并）、`*`（复制）、`+=` 运算符重载
   - `SaveManager` 存档系统：玩家独立存档、文件名安全化、进度恢复
-  - 暂停（P）/ 保存退出（S）/ 恢复（R）交互
+  - 暂停（P）/ 保存退出（S）/ 恢复（R）交互；经典与迫牌**每一轮**都可暂停，迫牌的目标牌号随存档一起恢复
 - **阶段三（已完成并验证）**：高级功能
   - `GameSettings` 参数化：15/21/27 张牌，目标位由纯函数 `(N-1)/2` 数学推导
   - 两种牌面：数字牌（1..N）/ 标准扑克牌（花色+点数），花色真实参与着色
   - 隐藏牌面模式、发牌逐张动画（55ms/张）、花色颜色（红桃/方块红色，黑桃/梅花白色）
   - 音效：发牌/收牌/揭晓成功/揭晓失败四组 `Beep` 提示音，可一键开关
   - 双计分模式：观众模式（猜中+10/猜错-5，连续猜中统计）、魔术师模式（按用时计分）
-  - `ScoreManager` 排行榜 TOP 10，`ranking.txt` 文件持久化，重启可读
+  - `ScoreManager` 排行榜 TOP 10，`ranking.txt` 文件持久化，重启可读，顶部单独标出历史最高分
   - UTF-8 控制台适配、`bad_alloc` / `ios_base::failure` 异常处理与友好提示
 - **阶段四（已完成并验证）**：拓展功能 + 课程设计报告
   - 魔术过程录制与回放：逐轮记录牌堆快照与观众选择，`replays/` 文件持久化，逐步回放
@@ -53,7 +53,8 @@ CardMagic/
 ├── Game.h / .cpp                  主控与多态调度
 ├── main.cpp                       程序入口
 ├── test_algorithm.cpp             自动化测试
-├── build.bat                      MSVC 编译脚本
+├── build.bat                      MSVC 编译脚本（/MT 静态链接）
+├── build_mingw.bat                MinGW / Dev-C++ / VS Code 编译脚本
 ├── REPORT.md                      课程设计报告
 ├── saves/                         玩家存档（运行时生成）
 ├── replays/                       回放记录（运行时生成）
@@ -61,17 +62,25 @@ CardMagic/
 └── .gitignore
 ```
 
-## 编译运行（MSVC / Visual Studio）
+## 编译运行
 
+MSVC（Visual Studio 开发者命令行，脚本已自动找回 vcvars64）：
 ```bat
-cd CardMagic
 build.bat
 CardMagic.exe
 ```
 
-编译命令等价形式（需先运行 vcvars64.bat）：
+MinGW-w64 / Dev-C++ / VS Code（需 `g++` 在 PATH 中）：
 ```bat
-cl /EHsc /utf-8 /nologo /Fe:CardMagic.exe main.cpp Card.cpp Deck.cpp ^
+build_mingw.bat
+```
+
+两套脚本都用 `/MT`（MSVC）或静态 libstdc++ 思路生成**不依赖 VC++ 运行库**的单文件 exe；
+MinGW 版本显式加 `-luser32`，因为音效用的是 `Beep` / `MessageBeep`。
+
+等价手写命令（需先运行 vcvars64.bat）：
+```bat
+cl /EHsc /MT /utf-8 /nologo /Fe:CardMagic.exe main.cpp Card.cpp Deck.cpp ^
    ClassicTrick.cpp ForcedCardTrick.cpp SaveManager.cpp Game.cpp ^
    GameSettings.cpp ScoreManager.cpp ConsoleUtil.cpp ReplayManager.cpp
 ```

@@ -124,6 +124,20 @@ void ConsoleUtil::printDealLine(const std::string& cardsText, bool animate,
     std::cout << "\n";
 }
 
+void ConsoleUtil::printProgress(const std::string& text, bool animate,
+                                int cycles, int delayMs) {
+    std::cout << "  " << text;
+    if (!animate) {
+        std::cout << "\n";
+        return;
+    }
+    for (int i = 0; i < cycles; ++i) {
+        std::cout << "." << std::flush;
+        sleepMs(delayMs);
+    }
+    std::cout << "\n";
+}
+
 void ConsoleUtil::printHighlight(const std::string& text, bool enabled) {
     if (!enabled) {
         std::cout << text;

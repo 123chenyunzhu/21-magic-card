@@ -56,6 +56,7 @@ bool SaveManager::save(const SaveData& data) {
         out << "round=" << data.round << "\n";
         out << "show=" << (data.showFaces ? 1 : 0) << "\n";
         out << "score=" << data.score << "\n";
+        out << "forced=" << data.forcedNumber << "\n";
         out << "cards=" << data.deck.size() << "\n";
         for (int i = 0; i < data.deck.size(); ++i) {
             const Card& c = data.deck.at(i);
@@ -95,6 +96,8 @@ bool SaveManager::load(const std::string& player, SaveData& data) {
                 data.showFaces = (std::atoi(line.substr(5).c_str()) != 0);
             } else if (line.compare(0, 6, "score=") == 0) {
                 data.score = std::atoi(line.substr(6).c_str());
+            } else if (line.compare(0, 7, "forced=") == 0) {
+                data.forcedNumber = std::atoi(line.substr(7).c_str());
             } else if (line.compare(0, 6, "cards=") == 0) {
                 n = std::atoi(line.substr(6).c_str());
             } else if (!line.empty()) {

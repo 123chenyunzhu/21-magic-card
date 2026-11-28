@@ -71,6 +71,15 @@ int findColumn(const Deck columns[3], int cardNumber) {
     return -1;
 }
 
+// 回车继续 / P 暂停；返回 false 表示暂停
+bool waitOrPause() {
+    std::cout << "  回车继续，P 暂停: ";
+    std::string line;
+    if (!std::getline(std::cin, line)) return false;
+    if (line == "P" || line == "p") return false;
+    return true;
+}
+
 }  // namespace
 
 // 收牌规则：把含目标牌的列夹在另外两列中间。
@@ -97,9 +106,9 @@ std::string ForcedCardTrick::name() const {
 void ForcedCardTrick::play(MagicContext& ctx) {
     const int targetIndex = GameSettings::targetIndexFor(ctx.deck.size());
 
-    // 续玩（读档）时目标牌信息无法持久化，退化为"当前揭示位上的牌"，
-    // 该位置在正常流程里已稳定，属于可接受的兜底。
-    int forcedNumber = (ctx.round > 1) ? ctx.deck.at(targetIndex).number() : 0;
+    // 目标牌号来自上下文：新局为 0（第一轮让观众点牌），读档则沿用存档里的值，
+    // 这样从第 2/3 轮恢复也不会拿错牌。
+    int forcedNumber = ctx.forcedNumber;
 
     std::cout << "\n>>> 迫牌魔术：你随便点中一张牌，我让你自己看着它停到第 "
               << (targetIndex + 1) << " 位。\n";
@@ -125,8 +134,14 @@ void ForcedCardTrick::play(MagicContext& ctx) {
             }
             selected = col;
             forcedNumber = columns[col].at(row).number();
+            ctx.forcedNumber = forcedNumber;      // 立即记录，暂停存档后可恢复
             std::cout << "  [锁定] 你点中的牌是第 " << forcedNumber << " 号牌。\n";
         } else {
+            // 第 2/3 轮由程序自动定位，但仍留暂停入口（P 暂停 / 回车继续）
+            if (!waitOrPause()) {
+                ctx.interrupted = true;
+                return;
+            }
             selected = findColumn(columns, forcedNumber);
             if (selected < 0) {
                 std::cout << "  [异常] 目标牌不在牌堆中，本次迫牌中止。\n";
@@ -140,7 +155,9 @@ void ForcedCardTrick::play(MagicContext& ctx) {
         if (ctx.recorder != NULL) {
             ctx.recorder->addStep(ctx.round, columns, selected + 1, ctx.deck);
         }
-        std::cout << "  [整理中] 含目标牌的列已夹到中间，重新收牌完成。\n";
+        ctx.forcedNumber = forcedNumber;
+        ConsoleUtil::printProgress("[整理中] 含目标牌的列已夹到中间，收牌完成",
+                                   ctx.animate);
     }
 
     // 揭晓前校验：算出来的结果必须真的等于观众点中的那张牌
@@ -151,8 +168,7 @@ void ForcedCardTrick::play(MagicContext& ctx) {
     }
 
     if (ctx.animate) {
-        std::cout << "\n  [揭晓中] ";
-        ConsoleUtil::sleepMs(500);
+        ConsoleUtil::printProgress("[揭晓中]", true, 3, 200);
     }
     std::ostringstream reveal;
     reveal << "★ 你点的牌是 —— 第 " << (targetIndex + 1) << " 位上的："

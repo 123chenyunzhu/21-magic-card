@@ -18,13 +18,14 @@ struct MagicContext {
     bool useColor;          // 花色颜色开关（阶段三）
     bool sound;             // 音效开关（阶段三）
     int gameMode;           // 0=观众模式 1=魔术师练习模式（阶段三）
+    int forcedNumber;       // 迫牌魔术的目标牌编号（0=尚未选出），存档恢复用
     bool guessedRight;      // 本次魔术观众是否猜中（阶段三计分用）
     ReplayRecorder* recorder;  // 可选录制器（阶段四），NULL 表示不录制
 
     MagicContext()
         : round(1), showFaces(true), interrupted(false), saved(false),
           animate(true), useColor(true), sound(true), gameMode(0),
-          guessedRight(false), recorder(NULL) {}
+          forcedNumber(0), guessedRight(false), recorder(NULL) {}
 };
 
 // 抽象基类：所有魔术的公共接口
