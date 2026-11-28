@@ -4,7 +4,8 @@
 
 GameSettings::GameSettings()
     : deckSize_(21), showFaces_(true), animate_(true),
-      useColor_(true), gameMode_(MODE_AUDIENCE) {}
+      useColor_(true), sound_(true), faceMode_(FACE_NUMBER),
+      gameMode_(MODE_AUDIENCE) {}
 
 void GameSettings::setDeckSize(int n) {
     if (isValidSize(n)) deckSize_ = n;

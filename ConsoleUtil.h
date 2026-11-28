@@ -20,6 +20,15 @@ public:
     // 延时指定毫秒
     static void sleepMs(int ms);
 
+    // 音效：以频率(Hz)/时长(ms)发声，enabled=false 时静音
+    static void beep(int freqHz, int durationMs, bool enabled);
+
+    // 场景音效：发牌、收牌、成功揭晓、失败揭晓
+    static void soundDeal(bool enabled);
+    static void soundCollect(bool enabled);
+    static void soundSuccess(bool enabled);
+    static void soundFail(bool enabled);
+
     // 醒目提示（青色加亮）
     static void printHighlight(const std::string& text, bool enabled);
 };

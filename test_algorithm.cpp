@@ -226,6 +226,46 @@ int main() {
         gs.setDeckSize(27);
         CHECK(gs.deckSize() == 27);
     }
+    {
+        // 花色功能：数字牌也要带真实花色（否则"花色颜色"开关无效）
+        Deck num;
+        num.initNumbers(21);
+        bool seen[4] = { false, false, false, false };
+        int colored = 0;
+        for (int i = 0; i < num.size(); ++i) {
+            int s = num.at(i).suit();
+            CHECK(s >= 0 && s <= 3);
+            seen[s] = true;
+            if (s == 1 || s == 3) ++colored;      // 红桃/方块应着红色
+        }
+        CHECK(seen[0] && seen[1] && seen[2] && seen[3]);  // 四种花色都出现
+        CHECK(colored > 0);                                // 不再全是黑桃
+
+        // 扑克牌面：花色/点数合法，且不止一种花色
+        Deck poker;
+        poker.initPoker(21);
+        bool pokerSuit[4] = { false, false, false, false };
+        int pokerSuitNum = 0;
+        for (int i = 0; i < poker.size(); ++i) {
+            CHECK(poker.at(i).mode() == FACE_POKER);
+            int s = poker.at(i).suit();
+            CHECK(s >= 0 && s <= 3);
+            if (!pokerSuit[s]) { pokerSuit[s] = true; ++pokerSuitNum; }
+            CHECK(poker.at(i).rank() >= 1 && poker.at(i).rank() <= 13);
+        }
+        CHECK(pokerSuitNum >= 2);
+
+        // 牌面样式与音效开关
+        GameSettings gs;
+        CHECK(gs.faceMode() == GameSettings::FACE_NUMBER);
+        CHECK(gs.sound());                               // 音效默认开启
+        gs.setFaceMode(GameSettings::FACE_POKER);
+        CHECK(gs.faceMode() == GameSettings::FACE_POKER);
+        gs.setFaceMode(9);                               // 非法值回落数字牌
+        CHECK(gs.faceMode() == GameSettings::FACE_NUMBER);
+        gs.setSound(false);
+        CHECK(!gs.sound());
+    }
     std::cout << "  [12/12] GameSettings 合法性检查与目标位纯函数测试完成\n";
 
     // 13) 规模泛化：15/21/27 三种规模，逐一验证所有目标牌三轮后落在 (N-1)/2

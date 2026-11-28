@@ -183,6 +183,9 @@ void Game::newGame() {
     showFaces_ = (readInt(0, 1) == 1);
     settings_.setShowFaces(showFaces_);
 
+    std::cout << "牌面样式：(1=数字牌 2=扑克牌·带花色): ";
+    settings_.setFaceMode(readInt(1, 2) - 1);
+
     std::cout << "游戏模式：(1=观众模式 2=魔术师练习模式): ";
     settings_.setGameMode(readInt(1, 2) - 1);
 
@@ -192,6 +195,9 @@ void Game::newGame() {
     std::cout << "花色颜色？(1=开 0=关): ";
     settings_.setUseColor(readInt(0, 1) == 1);
 
+    std::cout << "音效？(1=开 0=关): ";
+    settings_.setSound(readInt(0, 1) == 1);
+
     std::cout << "录制本局魔术以便回放？(1=是 0=否): ";
     wantReplay_ = (readInt(0, 1) == 1);
 
@@ -200,8 +206,13 @@ void Game::newGame() {
     ctx.showFaces = settings_.showFaces();
     ctx.animate = settings_.animate();
     ctx.useColor = settings_.useColor();
+    ctx.sound = settings_.sound();
     ctx.gameMode = settings_.gameMode();
-    ctx.deck.initNumbers(settings_.deckSize());
+    if (settings_.faceMode() == GameSettings::FACE_POKER) {
+        ctx.deck.initPoker(settings_.deckSize());   // 标准扑克牌面，花色颜色才有意义
+    } else {
+        ctx.deck.initNumbers(settings_.deckSize());
+    }
 
     std::unique_ptr<MagicTrick> trick = makeTrick(trickType_);
     playTrick(ctx, *trick);
@@ -248,7 +259,12 @@ void Game::continueGame() {
     ctx.deck = data.deck;
     ctx.animate = settings_.animate();
     ctx.useColor = settings_.useColor();
+    ctx.sound = settings_.sound();
     ctx.gameMode = settings_.gameMode();
+
+    std::cout << "音效？(1=开 0=关): ";
+    settings_.setSound(readInt(0, 1) == 1);
+    ctx.sound = settings_.sound();
 
     std::cout << "录制本局魔术以便回放？(1=是 0=否): ";
     wantReplay_ = (readInt(0, 1) == 1);

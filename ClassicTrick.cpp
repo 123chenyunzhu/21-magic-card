@@ -34,7 +34,7 @@ void printColumns(const Deck columns[3], bool showFaces, bool useColor,
             // 按花色着色（隐藏模式统一白色）
             int suit = (showFaces && useColor) ? card.suit() : 0;
             bool colored = showFaces && useColor;
-            ConsoleUtil::printCardAnimated(text, suit, colored, animate, 12);
+            ConsoleUtil::printCardAnimated(text, suit, colored, animate, 55);
             int pad = 12 - static_cast<int>(text.size());
             if (pad < 0) pad = 0;
             std::cout << std::string(pad, ' ');
@@ -81,6 +81,7 @@ void ClassicTrick::play(MagicContext& ctx) {
         Deck columns[3];
         ctx.deck.dealIntoColumns(columns);
         printColumns(columns, ctx.showFaces, ctx.useColor, ctx.animate);
+        ConsoleUtil::soundDeal(ctx.sound);
 
         std::cout << "\n  记住的牌在第几列？(1/2/3，P 暂停): ";
         int selected = readChoice();
@@ -89,6 +90,7 @@ void ClassicTrick::play(MagicContext& ctx) {
             return;
         }
         rebuild(ctx.deck, columns, selected - 1);
+        ConsoleUtil::soundCollect(ctx.sound);
         if (ctx.recorder != NULL) {
             ctx.recorder->addStep(ctx.round, columns, selected, ctx.deck);
         }
@@ -110,8 +112,10 @@ void ClassicTrick::play(MagicContext& ctx) {
     std::getline(std::cin, answer);
     ctx.guessedRight = (answer == "y" || answer == "Y");
     if (ctx.guessedRight) {
+        ConsoleUtil::soundSuccess(ctx.sound);
         std::cout << "  ✨ 魔术成功！\n\n";
     } else {
+        ConsoleUtil::soundFail(ctx.sound);
         std::cout << "  ( 魔术未猜中，请确认每轮选择的列包含目标牌。\n\n";
     }
 }

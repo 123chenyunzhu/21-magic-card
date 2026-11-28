@@ -176,7 +176,8 @@ void Deck::initNumbers(int n, CardFaceMode mode) {
     }
 
     for (int i = 0; i < n; ++i) {
-        append(Card(nums[i], 0, (nums[i] - 1) % 13 + 1, mode));
+        // 数字牌也给每张分配真实花色，花色颜色功能才有可见效果（红/白交替）
+        append(Card(nums[i], (nums[i] - 1) % 4, (nums[i] - 1) % 13 + 1, mode));
     }
 }
 
