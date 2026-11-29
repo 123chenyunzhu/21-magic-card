@@ -133,10 +133,13 @@ void Deck::insertAt(int index, const Card& card) {
         cards_ = tmp;
         capacity_ = newCap;
     }
+    // 先分配新牌再移动指针：若 new 抛 bad_alloc，牌堆必须保持原样，
+    // 否则移位后的数组会出现两个相同指针，析构时二次 delete
+    Card* fresh = new Card(card);
     for (int i = count_; i > index; --i) {
         cards_[i] = cards_[i - 1];
     }
-    cards_[index] = new Card(card);
+    cards_[index] = fresh;
     ++count_;
 }
 
