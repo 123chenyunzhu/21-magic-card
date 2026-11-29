@@ -24,6 +24,13 @@ void RoundLoop::run(MagicContext& ctx, ColumnChooser& chooser, std::ostream& os)
     const TableViewOptions options(ctx.showFaces, ctx.useColor, ctx.animate, 55);
     const bool toConsole = (&os == &std::cout);
 
+    // 任务书要求"魔术开始 / 整理 / 揭晓"三种提示动画。
+    // 开始动画只在真实控制台上播放：非 cout（回放 / 测试）会破坏逐字比对，
+    // 且这段纯属观感，不改变任何数值结果。
+    if (ctx.round == 1 && toConsole) {
+        ConsoleUtil::printProgress("[魔术开始] 洗牌、切牌，准备第一轮发牌", ctx.animate);
+    }
+
     for (; ctx.round <= 3; ++ctx.round) {
         os << "\n---------------- 第 " << ctx.round << " 轮 ----------------\n";
 

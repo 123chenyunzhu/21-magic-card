@@ -32,7 +32,7 @@ void printHeader() {
 Game::Game()
     : saveManager_("saves"), scoreManager_("ranking.txt"),
       replayManager_("replays"), trickType_(0), score_(0),
-      showFaces_(true), wantReplay_(false) {}
+      showFaces_(true), wantReplay_(false), bestSeconds_(0.0) {}
 
 int Game::readInt(int minVal, int maxVal) {
     int value = 0;
@@ -79,6 +79,8 @@ void Game::pauseMenu(MagicContext& ctx, MagicTrick& trick) {
             data.showFaces = ctx.showFaces;
             data.score = score_;
             data.forcedNumber = ctx.forcedNumber;
+            data.gameMode = ctx.gameMode;          // 一起存，恢复后计分方式不变
+            data.faceMode = settings_.faceMode();
             if (saveManager_.save(data)) {
                 std::cout << "  [已保存] 进度写入存档。\n";
                 ctx.saved = true;
@@ -142,6 +144,10 @@ void Game::settleScore(MagicContext& ctx, double elapsedSeconds) {
         gained = ScoreManager::scoreForSeconds(elapsedSeconds);
         scoreState_.score += gained;
         ++scoreState_.playCount;
+        // 魔术师模式没有"猜中"概念，用最快用时作为横向比较指标
+        if (bestSeconds_ <= 0.0 || elapsedSeconds < bestSeconds_) {
+            bestSeconds_ = elapsedSeconds;
+        }
         std::cout << "\n  [魔术师模式] 用时 " << std::fixed
                   << std::setprecision(1) << elapsedSeconds
                   << " 秒，本次得分 +" << gained << "\n";
@@ -159,10 +165,20 @@ void Game::settleScore(MagicContext& ctx, double elapsedSeconds) {
 }
 
 void Game::showScore() const {
-    std::cout << "  [当前积分] " << scoreState_.score
-              << "　累计猜中 " << scoreState_.correctCount << "/"
-              << scoreState_.playCount << "　最高连续 "
-              << scoreState_.bestStreak << "\n";
+    std::cout << "  [当前积分] " << scoreState_.score;
+    if (settings_.gameMode() == GameSettings::MODE_MAGICIAN) {
+        // 魔术师模式不猜牌，correctCount 永远是 0，显示"累计猜中"是误导
+        std::cout << "　完成局数 " << scoreState_.playCount;
+        if (bestSeconds_ > 0.0) {
+            std::cout << "　最快用时 " << std::fixed << std::setprecision(1)
+                      << bestSeconds_ << " 秒";
+        }
+    } else {
+        std::cout << "　累计猜中 " << scoreState_.correctCount << "/"
+                  << scoreState_.playCount << "　最高连续 "
+                  << scoreState_.bestStreak;
+    }
+    std::cout << "\n";
 }
 
 void Game::playTrick(MagicContext& ctx, MagicTrick& trick) {
@@ -304,6 +320,10 @@ void Game::continueGame() {
     showFaces_ = data.showFaces;
     settings_.setDeckSize(data.deck.size());
     settings_.setShowFaces(data.showFaces);
+    // 存档里的模式/牌面必须一起恢复：否则观众模式的存档会被按魔术师模式计时计分
+    settings_.setGameMode(data.gameMode);
+    settings_.setFaceMode(data.faceMode);
+    scoreState_.score = data.score;   // 继续游戏时累计积分接着算，不清零
 
     MagicContext ctx;
     ctx.playerName = data.playerName;

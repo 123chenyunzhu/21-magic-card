@@ -57,7 +57,18 @@ bool ScoreManager::addRecord(const std::string& name, int score,
                              const std::string& mode) {
     try {
         std::vector<RankEntry> entries = loadRanking();
-        entries.push_back(RankEntry(sanitizeRankName(name), score, mode));
+        const std::string nm = sanitizeRankName(name);
+        // 同一玩家、同一模式只保留最高分：否则多打几局就会用同名条目
+        // 把 TOP 10 挤满，"排行榜"名不副实
+        bool merged = false;
+        for (size_t i = 0; i < entries.size(); ++i) {
+            if (entries[i].name == nm && entries[i].mode == mode) {
+                if (score > entries[i].score) entries[i].score = score;
+                merged = true;
+                break;
+            }
+        }
+        if (!merged) entries.push_back(RankEntry(nm, score, mode));
         std::sort(entries.begin(), entries.end(), rankLess);
         if (entries.size() > 10) entries.resize(10);
 

@@ -14,6 +14,7 @@
 #include <windows.h>
 #include <mmsystem.h>
 #include <direct.h>
+#include <io.h>                      // _access
 #pragma comment(lib, "user32.lib")   // MessageBeep 兜底提示音
 #pragma comment(lib, "winmm.lib")    // PlaySound 播放 WAV
 #else
@@ -80,25 +81,64 @@ bool writeToneWav(const char* path, const std::vector<int>& freqs, int msPerNote
     return out.good();
 }
 
+std::string exeDir() {
+    char buf[MAX_PATH] = {0};
+    DWORD n = GetModuleFileNameA(NULL, buf, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) return std::string();
+    std::string path(buf, n);
+    size_t pos = path.find_last_of("\\/");
+    return pos == std::string::npos ? std::string() : path.substr(0, pos);
+}
+
+// 音效目录：优先 exe 同级的 sounds/，不可写时退回当前工作目录，
+// 这样从别的目录启动 exe 也不会因为相对路径找不到 WAV。
+std::string soundDir() {
+    static std::string cached;
+    static bool resolved = false;
+    if (resolved) return cached;
+    resolved = true;
+    std::vector<std::string> candidates;
+    std::string base = exeDir();
+    if (!base.empty()) candidates.push_back(base + "/sounds");
+    candidates.push_back("sounds");
+    for (size_t i = 0; i < candidates.size(); ++i) {
+        const std::string& dir = candidates[i];
+        if (_access(dir.c_str(), 0) == 0 ||
+            _mkdir(dir.c_str()) == 0 || errno == EEXIST) {
+            cached = dir;
+            break;
+        }
+    }
+    return cached;
+}
+
+std::string soundFile(const char* name) {
+    std::string dir = soundDir();
+    if (dir.empty()) return std::string();
+    return dir + "/" + name;
+}
+
 // 音效资源只在第一次播放时生成一次，生成失败则退回 Beep
 bool ensureSoundFiles() {
     static int state = 0;   // 0=未尝试 1=可用 -1=不可用
     if (state != 0) return state > 0;
-    if (_mkdir("sounds") != 0 && errno != EEXIST) {
+    if (soundDir().empty()) {
         state = -1;
         return false;
     }
-    bool ok = writeToneWav("sounds/deal.wav", std::vector<int>(1, 1000), 40) &&
-              writeToneWav("sounds/collect.wav", std::vector<int>(1, 520), 70) &&
-              writeToneWav("sounds/success.wav", std::vector<int>{660, 880, 1320}, 110) &&
-              writeToneWav("sounds/fail.wav", std::vector<int>{440, 300}, 140);
+    bool ok = writeToneWav(soundFile("deal.wav").c_str(), std::vector<int>(1, 1000), 40) &&
+              writeToneWav(soundFile("collect.wav").c_str(), std::vector<int>(1, 520), 70) &&
+              writeToneWav(soundFile("success.wav").c_str(), std::vector<int>{660, 880, 1320}, 110) &&
+              writeToneWav(soundFile("fail.wav").c_str(), std::vector<int>{440, 300}, 140);
     state = ok ? 1 : -1;
     return ok;
 }
 
-bool playWav(const char* file) {
+bool playWav(const char* name) {
     if (!ensureSoundFiles()) return false;
-    return PlaySoundA(file, NULL, SND_FILENAME | SND_SYNC);
+    std::string file = soundFile(name);
+    if (file.empty()) return false;
+    return PlaySoundA(file.c_str(), NULL, SND_FILENAME | SND_SYNC);
 }
 
 #endif
@@ -161,7 +201,7 @@ void ConsoleUtil::beep(int freqHz, int durationMs, bool enabled) {
 void ConsoleUtil::soundDeal(bool enabled) {
     if (!enabled) return;
 #ifdef _WIN32
-    if (playWav("sounds/deal.wav")) return;   // 优先播放真实 WAV
+    if (playWav("deal.wav")) return;          // 优先播放真实 WAV（路径已按 exe 定位）
 #endif
     beep(1000, 30, enabled);                   // 兜底：系统合成音
 }
@@ -169,7 +209,7 @@ void ConsoleUtil::soundDeal(bool enabled) {
 void ConsoleUtil::soundCollect(bool enabled) {
     if (!enabled) return;
 #ifdef _WIN32
-    if (playWav("sounds/collect.wav")) return;
+    if (playWav("collect.wav")) return;
 #endif
     beep(520, 70, enabled);
 }
@@ -177,7 +217,7 @@ void ConsoleUtil::soundCollect(bool enabled) {
 void ConsoleUtil::soundSuccess(bool enabled) {
     if (!enabled) return;
 #ifdef _WIN32
-    if (playWav("sounds/success.wav")) return;
+    if (playWav("success.wav")) return;
 #endif
     beep(660, 110, enabled);
     beep(880, 110, enabled);
@@ -187,7 +227,7 @@ void ConsoleUtil::soundSuccess(bool enabled) {
 void ConsoleUtil::soundFail(bool enabled) {
     if (!enabled) return;
 #ifdef _WIN32
-    if (playWav("sounds/fail.wav")) return;
+    if (playWav("fail.wav")) return;
 #endif
     beep(440, 140, enabled);
     beep(300, 140, enabled);

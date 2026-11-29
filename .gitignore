@@ -35,3 +35,9 @@ ranking.txt
 CardMagic_new.exe
 replays/
 replays_test/
+
+# 测试与手工冒烟产生的临时文件
+test_saves_tmp/
+test_ranking_tmp.txt
+in*.txt
+o*.txt

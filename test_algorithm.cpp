@@ -11,6 +11,7 @@
 #include "TableView.h"
 
 #include <cstdlib>
+#include <cstdio>
 #include <direct.h>
 #include <iostream>
 #include <sstream>
@@ -500,6 +501,70 @@ int main() {
         CHECK(ctx.deck.size() == 21);
     }
     std::cout << "  [18/18] TableView 隐藏模式与暂停中断测试完成\n";
+
+    // 19) 多玩家存档：中文名不能互相覆盖，且模式/牌面要能一起恢复
+    {
+        std::system("if exist test_saves_tmp rmdir /s /q test_saves_tmp > nul");
+        SaveManager sm("test_saves_tmp");
+
+        SaveData a;
+        a.playerName = "张三";
+        a.deck = makeSequentialDeck(21);
+        a.trickType = 1;
+        a.round = 2;
+        a.score = 30;
+        a.forcedNumber = 7;
+        a.gameMode = 1;
+        a.faceMode = 1;
+        CHECK(sm.save(a));
+
+        SaveData b;
+        b.playerName = "李四";
+        b.deck = makeSequentialDeck(15);
+        b.trickType = 0;
+        b.round = 3;
+        CHECK(sm.save(b));
+
+        std::vector<std::string> players = sm.listPlayers();
+        CHECK(players.size() == 2);            // 旧实现会把两个中文名都写成 "__.sav"
+        bool hasZhang = false, hasLi = false;
+        for (size_t i = 0; i < players.size(); ++i) {
+            if (players[i] == "张三") hasZhang = true;
+            if (players[i] == "李四") hasLi = true;
+        }
+        CHECK(hasZhang && hasLi);
+
+        SaveData loaded;
+        CHECK(sm.load("张三", loaded));
+        CHECK(loaded.playerName == "张三");
+        CHECK(loaded.round == 2);
+        CHECK(loaded.forcedNumber == 7);
+        CHECK(loaded.gameMode == 1);           // 魔术师模式随存档恢复
+        CHECK(loaded.faceMode == 1);
+        CHECK(loaded.deck.size() == 21);
+    }
+    std::cout << "  [19/19] 多玩家中文存档独立性测试完成\n";
+
+    // 20) 排行榜：同一玩家同一模式只留最高分，不同模式互不影响
+    {
+        std::remove("test_ranking_tmp.txt");
+        ScoreManager sm("test_ranking_tmp.txt");
+        CHECK(sm.addRecord("张三", 30, "audience"));
+        CHECK(sm.addRecord("张三", 20, "audience"));    // 更低分不覆盖
+        CHECK(sm.addRecord("张三", 45, "magician"));    // 另一模式独立成条
+
+        std::vector<RankEntry> rows = sm.loadRanking();
+        CHECK(rows.size() == 2);
+        CHECK(rows[0].score == 45 && rows[0].mode == "magician");
+        CHECK(rows[1].score == 30 && rows[1].mode == "audience");
+
+        CHECK(sm.addRecord("李四", 50, "audience"));
+        rows = sm.loadRanking();
+        CHECK(rows.size() == 3);
+        CHECK(rows[0].name == "李四" && rows[0].score == 50);
+        std::remove("test_ranking_tmp.txt");
+    }
+    std::cout << "  [20/20] 排行榜同名去重与模式隔离测试完成\n";
 
     if (g_failures == 0) {
         std::cout << "\n结果：全部通过 ✅\n";

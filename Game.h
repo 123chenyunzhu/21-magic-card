@@ -22,6 +22,7 @@ private:
     bool showFaces_;
     bool wantReplay_;             // 本局是否录制回放
     ScoreState scoreState_;       // 当前计分状态
+    double bestSeconds_;          // 魔术师模式最快用时（0 表示还没有记录）
 
     int readInt(int minVal, int maxVal);
     std::string readLine();
