@@ -41,3 +41,4 @@ test_saves_tmp/
 test_ranking_tmp.txt
 in*.txt
 o*.txt
+test_replays_tmp/
