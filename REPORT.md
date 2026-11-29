@@ -954,7 +954,7 @@ public:
 #endif // PROMPT_H
 ```
 
-#### Prompt.cpp（106 行）
+#### Prompt.cpp（110 行）
 
 ```cpp
 #include "Prompt.h"
@@ -1004,7 +1004,11 @@ Answer Prompt::askInt(std::istream& in, std::ostream& out,
         line = ConsoleUtil::trimLine(line);
 
         if (isPauseToken(line)) return Answer::pause();
-        if (line.empty()) return Answer::value(0);      // 空行 = 继续
+        if (line.empty()) {                              // 空行不是合法整数，重问
+            out << "  [提示] 只能输入 " << minValue << "~" << maxValue
+                << "，或 P 暂停，请重新输入: ";
+            continue;
+        }
 
         std::istringstream iss(line);
         int v = 0;
