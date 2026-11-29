@@ -26,6 +26,12 @@ private:
 
     int readInt(int minVal, int maxVal);
     std::string readLine();
+    // 设置 → 上下文：字段映射只在这里写一次，新增字段不必改两处
+    MagicContext assembleContext() const;
+    // 两条开局路径共用的运行期提问（音效、录制）
+    void askRuntimeOptions(MagicContext& ctx);
+    // 造出对应魔术并跑完（含暂停后的重跑）
+    void runTrick(MagicContext& ctx);
     void newGame();
     void continueGame();
     void playTrick(MagicContext& ctx, MagicTrick& trick);

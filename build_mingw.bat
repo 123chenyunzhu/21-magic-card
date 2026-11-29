@@ -11,8 +11,8 @@ if errorlevel 1 (
     exit /b 1
 )
 
-set "SRCS=main.cpp Card.cpp Deck.cpp ClassicTrick.cpp ForcedCardTrick.cpp SaveManager.cpp Game.cpp GameSettings.cpp ScoreManager.cpp ConsoleUtil.cpp ReplayManager.cpp RoundLoop.cpp TableView.cpp"
-set "TESTSRCS=test_algorithm.cpp Card.cpp Deck.cpp ClassicTrick.cpp ForcedCardTrick.cpp SaveManager.cpp GameSettings.cpp ScoreManager.cpp ConsoleUtil.cpp ReplayManager.cpp RoundLoop.cpp TableView.cpp"
+set "SRCS=main.cpp Card.cpp CardCodec.cpp SafeFileName.cpp Deck.cpp ClassicTrick.cpp ForcedCardTrick.cpp SaveManager.cpp Game.cpp GameSettings.cpp ScoreManager.cpp ConsoleUtil.cpp ReplayManager.cpp RoundLoop.cpp TableView.cpp"
+set "TESTSRCS=test_algorithm.cpp Card.cpp CardCodec.cpp SafeFileName.cpp Deck.cpp ClassicTrick.cpp ForcedCardTrick.cpp SaveManager.cpp GameSettings.cpp ScoreManager.cpp ConsoleUtil.cpp ReplayManager.cpp RoundLoop.cpp TableView.cpp"
 
 echo [1/2] 编译 CardMagic.exe ...
 g++ -std=c++11 -O2 -o CardMagic.exe %SRCS% -luser32 -lwinmm

@@ -1,5 +1,6 @@
 // 阶段一/二/三自动化测试：三轮算法、内存管理、运算符重载、多态、存档、计分排行榜
 #include "Card.h"
+#include "CardCodec.h"
 #include "Deck.h"
 #include "ClassicTrick.h"
 #include "ForcedCardTrick.h"
@@ -7,6 +8,7 @@
 #include "GameSettings.h"
 #include "ScoreManager.h"
 #include "ReplayManager.h"
+#include "SafeFileName.h"
 #include "RoundLoop.h"
 #include "TableView.h"
 
@@ -565,6 +567,70 @@ int main() {
         std::remove("test_ranking_tmp.txt");
     }
     std::cout << "  [20/20] 排行榜同名去重与模式隔离测试完成\n";
+
+    // 21) CardCodec：两种文件方言共用一套语法与校验
+    {
+        Deck d = makeSequentialDeck(21);
+
+        // 空格方言（.sav 每行一张）
+        std::string token = CardCodec::encode(d.at(3), ' ');
+        CHECK(token == "4 3 4 0");
+        Card back;
+        CHECK(CardCodec::decode(token, ' ', back));
+        CHECK(back == d.at(3));
+        CHECK(back.suit() == 3 && back.rank() == 4);
+
+        // 逗号方言（.rpl 一叠一行）整叠往返
+        std::string deckLine = CardCodec::encodeDeck(d, ',', ';');
+        Deck parsed;
+        CHECK(CardCodec::decodeDeck(deckLine, ',', ';', parsed));
+        CHECK(parsed.size() == d.size());
+        for (int i = 0; i < d.size() && i < parsed.size(); ++i) {
+            CHECK(parsed.at(i).number() == d.at(i).number());
+            CHECK(parsed.at(i).suit() == d.at(i).suit());
+            CHECK(parsed.at(i).rank() == d.at(i).rank());
+        }
+
+        // 坏数据必须拒绝：方言不符、字段缺失、越界、非数字、尾随字符
+        Card bad;
+        CHECK(!CardCodec::decode("1,2,3,4", ' ', bad));
+        CHECK(!CardCodec::decode("1 2 3", ' ', bad));
+        CHECK(!CardCodec::decode("1 2 3 9", ' ', bad));
+        CHECK(!CardCodec::decode("1 9 3 0", ' ', bad));
+        CHECK(!CardCodec::decode("1 2 x 0", ' ', bad));
+        CHECK(!CardCodec::decode("1 2 3 0abc", ' ', bad));
+
+        Deck partial;
+        CHECK(!CardCodec::decodeDeck("1,2,3,0;9,9,9,0", ',', ';', partial));
+        CHECK(partial.size() == 0);      // 一坏整叠作废，不留半个牌堆
+
+        Deck empty;
+        CHECK(CardCodec::decodeDeck("", ',', ';', empty));
+        CHECK(empty.size() == 0);
+    }
+    std::cout << "  [21/21] CardCodec 两种方言与坏数据拒绝测试完成\n";
+
+    // 22) SafeFileName：中文名互不相同、可还原，回放列表显示可读名字
+    {
+        CHECK(SafeFileName::encode("张三") != SafeFileName::encode("李四"));
+        CHECK(SafeFileName::encode("张三") == "%E5%BC%A0%E4%B8%89");
+        CHECK(SafeFileName::decode(SafeFileName::encode("张三")) == "张三");
+        CHECK(SafeFileName::encode("a/b:c*?").find('/') == std::string::npos);
+        CHECK(SafeFileName::encode("") == "anonymous");
+
+        std::system("if exist test_replays_tmp rmdir /s /q test_replays_tmp > nul");
+        ReplayManager rm("test_replays_tmp");
+        ReplayRecord rec;
+        rec.playerName = "张三";
+        rec.deckSize = 21;
+        rec.finalIndex = 10;
+        std::string file;
+        CHECK(rm.save(rec, &file));
+        std::vector<std::string> files = rm.list();
+        CHECK(files.size() == 1);
+        CHECK(rm.displayName(files[0]).find("张三") != std::string::npos);
+    }
+    std::cout << "  [22/22] SafeFileName 编码唯一性与回放文件名可读性测试完成\n";
 
     if (g_failures == 0) {
         std::cout << "\n结果：全部通过 ✅\n";

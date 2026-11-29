@@ -1,6 +1,8 @@
 #include "ReplayManager.h"
 
+#include "CardCodec.h"
 #include "ConsoleUtil.h"
+#include "SafeFileName.h"
 #include "TableView.h"
 
 #include <cctype>
@@ -56,56 +58,20 @@ ReplayRecord ReplayRecorder::finish(bool guessedRight) {
 
 ReplayManager::ReplayManager(const std::string& directory) : dir_(directory) {}
 
-std::string ReplayManager::sanitize(const std::string& name) {
-    std::string out;
-    for (size_t i = 0; i < name.size() && out.size() < 40; ++i) {
-        unsigned char c = static_cast<unsigned char>(name[i]);
-        if (std::isalnum(c) || c == '_' || c == '-') out.push_back(static_cast<char>(c));
-        else out.push_back('_');
-    }
-    if (out.empty()) out = "anonymous";
-    return out;
-}
-
 std::string ReplayManager::serializeDeck(const Deck& deck) {
-    std::ostringstream oss;
-    for (int i = 0; i < deck.size(); ++i) {
-        if (i > 0) oss << ";";
-        const Card& c = deck.at(i);
-        oss << c.number() << "," << c.suit() << "," << c.rank() << ","
-            << static_cast<int>(c.mode());
-    }
-    return oss.str();
+    // .rpl 用逗号分隔字段、分号分隔牌；语法与校验都在 CardCodec
+    return CardCodec::encodeDeck(deck, ',', ';');
 }
 
 bool ReplayManager::parseDeck(const std::string& line, Deck& deck) {
-    deck.clear();
-    if (line.empty()) return true;
-    size_t start = 0;
-    while (start <= line.size()) {
-        size_t end = line.find(';', start);
-        std::string token = (end == std::string::npos)
-                                ? line.substr(start) : line.substr(start, end - start);
-        int number, suit, rank, mode;
-        // 逐个读逗号分隔的四个整数
-        std::istringstream iss2(token);
-        char comma1, comma2, comma3;
-        if (!(iss2 >> number >> comma1 >> suit >> comma2 >> rank >> comma3 >> mode)) {
-            return false;
-        }
-        if (comma1 != ',' || comma2 != ',' || comma3 != ',') return false;
-        deck.append(Card(number, suit, rank, static_cast<CardFaceMode>(mode)));
-        if (end == std::string::npos) break;
-        start = end + 1;
-    }
-    return true;
+    return CardCodec::decodeDeck(line, ',', ';', deck);
 }
 
 bool ReplayManager::save(const ReplayRecord& rec, std::string* outFile) {
     try {
         if (!ensureDirectory(dir_)) return false;
         // 文件名：玩家_s_魔术类型_s_序号，避免同名覆盖
-        std::string base = sanitize(rec.playerName);
+        std::string base = SafeFileName::encode(rec.playerName);
         std::string file;
         for (int seq = 1; seq < 1000; ++seq) {
             std::ostringstream name;
@@ -217,7 +183,8 @@ std::vector<std::string> ReplayManager::list() const {
 
 std::string ReplayManager::displayName(const std::string& file) const {
     size_t slash = file.find_last_of("/\\");
-    return (slash == std::string::npos) ? file : file.substr(slash + 1);
+    std::string name = (slash == std::string::npos) ? file : file.substr(slash + 1);
+    return SafeFileName::decode(name);   // 把百分号编码还原成可读的玩家名
 }
 
 void ReplayManager::printStep(std::ostream& os, const ReplayStep& step,

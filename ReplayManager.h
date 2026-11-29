@@ -52,9 +52,9 @@ public:
 class ReplayManager {
 private:
     std::string dir_;
-    static std::string sanitize(const std::string& name);
+    // 文件名编码交给 SafeFileName，和存档共用一套规则
 
-    // 把牌堆序列化为一行：num,suit,rank,mode;...
+    // 把牌堆序列化为一行：num,suit,rank,mode;...（实现委托 CardCodec）
     static std::string serializeDeck(const Deck& deck);
     static bool parseDeck(const std::string& line, Deck& deck);
 

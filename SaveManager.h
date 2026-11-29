@@ -26,12 +26,7 @@ struct SaveData {
 class SaveManager {
 private:
     std::string dir_;
-
-    // 玩家名 -> 文件名：非 [A-Za-z0-9_-] 字节做百分号编码，
-    // 中文名不会全部退化成下划线而互相覆盖
-    static std::string sanitize(const std::string& name);
-    // 文件名 -> 玩家名：百分号编码还原，供存档列表显示
-    static std::string decodeName(const std::string& stem);
+    // 文件名编码/还原统一由 SafeFileName 负责，这里不再各写一份
 
 public:
     explicit SaveManager(const std::string& directory = "saves");

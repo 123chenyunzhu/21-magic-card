@@ -10,7 +10,7 @@
 6. 动态内存管理
 7. 测试结果
 8. 项目不足与改进方向
-9. 附 A：完整源代码（27 个源文件全文，按文件逐个，未省略）
+9. 附 A：完整源代码（29 个源文件全文，按文件逐个，未省略）
 
 ---
 
@@ -75,7 +75,9 @@
 | `MagicTrick` | 抽象基类：纯虚函数 `play()` 与 `name()`，虚析构 |
 | `ClassicTrick` | 经典 N 张牌魔术实现 |
 | `ForcedCardTrick` | 迫牌魔术实现 |
-| `SaveManager` | 存档持久化：多玩家独立文件、文件名安全化、损坏检测 |
+| `SaveManager` | 存档持久化：多玩家独立文件（文件名走 `SafeFileName`）、损坏检测 |
+| `CardCodec` | 牌的文本编解码：`.sav` 与 `.rpl` 共用一套语法与校验，只差分隔符 |
+| `SafeFileName` | 玩家名 ↔ 文件名的唯一实现：按字节百分号编码，中文名不会互相覆盖 |
 | `GameSettings` | 参数设置：牌堆规模合法性、目标位纯函数 |
 | `ScoreManager` | 计分规则与排行榜持久化 |
 | `ConsoleUtil` | 控制台美化：花色颜色、动画、延时、高亮、音效 |
@@ -188,7 +190,7 @@ p* = m + floor(p* / 3)
 
 ## 7. 测试结果
 
-自动化测试程序 `test_algorithm.exe` 共 **20 组测试全部通过**：
+自动化测试程序 `test_algorithm.exe` 共 **22 组测试全部通过**：
 
 | 编号 | 测试内容 |
 |---|---|
@@ -212,6 +214,8 @@ p* = m + floor(p* / 3)
 | 18 | `TableView` 隐藏牌面模式；`RoundLoop` 中途暂停时停在第 2 轮且牌堆未被改动 |
 | 19 | 多玩家中文名存档独立性：`张三`/`李四` 两个文件互不覆盖，列表可还原原名，模式与牌面随档恢复 |
 | 20 | 排行榜同名去重：同一玩家同一模式只留最高分，不同模式互不影响 |
+| 21 | `CardCodec` 两种方言往返一致；越界、非数字、尾随字符、半截牌堆一律拒绝 |
+| 22 | `SafeFileName` 中文名编码唯一且可还原，回放列表显示可读名字 |
 
 ### 7.1 与任务书"第四部分：测试说明"逐条对应
 
@@ -241,7 +245,19 @@ p* = m + floor(p* / 3)
 - 魔术师模式结算后显示"完成局数 / 最快用时"，不再误显示"累计猜中 0/1"
 - 从其它工作目录启动 exe，音效仍按 exe 同级的 `sounds/` 定位播放
 
-### 7.3 本轮缺陷修复
+### 7.3 本轮架构重构
+
+| 原先的重复 | 重构后 |
+|---|---|
+| 新建局与读档各写一遍"设置 → `MagicContext`"的 6 字段映射，加字段要改两处 | `Game::assembleContext()` 一处映射；两条路径只补自己独有的牌堆 / 轮数 / 目标牌 |
+| 音效与录制两问在两条开局路径各写一遍 | `Game::askRuntimeOptions()` 共用 |
+| `makeTrick` + `playTrick` 两处重复 | `Game::runTrick()` |
+| 牌的文本语法两套：`.sav` 空格逐行、`.rpl` 逗号分号，各写一份校验 | `CardCodec` 一套语法与校验，差异降级为两个分隔符 adapter |
+| 玩家名 → 文件名两套（存档、回放），中文名都退化成下划线 | `SafeFileName` 一处百分号编码，两个调用方共用 |
+
+重构前后磁盘格式逐字节不变：测试 10（存档往返）、16（回放往返）未改一行断言仍全部通过。
+
+### 7.4 本轮缺陷修复
 
 | 问题 | 现象 | 修法 |
 |---|---|---|
@@ -306,9 +322,9 @@ test_algorithm.exe
 ## 附 A：完整源代码（按文件逐个提供，未省略）
 
 下列代码由仓库中的源文件逐字节拼接生成，与编译 CardMagic.exe / test_algorithm.exe 的输入完全一致。
-全文共 27 个文件：头文件 13 个、实现 12 个、入口 1 个、测试 1 个。
+全文共 29 个文件：头文件 14 个、实现 13 个、入口 1 个、测试 1 个。
 
-### A.1 基础数据与显示（Card / Deck / ConsoleUtil / TableView / RoundLoop）
+### A.1 基础数据与显示（Card / CardCodec / Deck / ConsoleUtil / TableView / RoundLoop）
 
 #### Card.h（52 行）
 
@@ -428,6 +444,130 @@ const char* Card::suitName(int suit) {
 const char* Card::rankName(int rank) {
     if (rank < 1 || rank > 13) return "?";
     return kRanks[rank - 1];
+}
+```
+
+#### CardCodec.h（23 行）
+
+```cpp
+#ifndef CARDCODEC_H
+#define CARDCODEC_H
+
+#include "Card.h"
+#include "Deck.h"
+#include <string>
+
+// 牌的文本编解码：一个语法、一套校验。
+// .sav 与 .rpl 只差分隔符，不再各写一份语法与合法性判断。
+class CardCodec {
+public:
+    // 单张牌：number<sep>suit<sep>rank<sep>mode（sep 为 ' ' 或 ','）
+    static std::string encode(const Card& card, char sep);
+    // 解析成功返回 true；字段个数不对、非数字、数值越界都返回 false
+    static bool decode(const std::string& token, char sep, Card& out);
+
+    // 整叠牌：牌与牌之间用 sepDeck 连接（空叠返回空串）
+    static std::string encodeDeck(const Deck& deck, char sep, char sepDeck);
+    static bool decodeDeck(const std::string& line, char sep, char sepDeck,
+                           Deck& out);
+};
+
+#endif // CARDCODEC_H
+```
+
+#### CardCodec.cpp（91 行）
+
+```cpp
+#include "CardCodec.h"
+
+#include <sstream>
+#include <vector>
+
+namespace {
+
+// 字段合法性：花色 0~3、点数 0~13（0 表示非扑克牌面未用）、牌面模式 0/1
+bool validField(int number, int suit, int rank, int mode) {
+    if (number < 0) return false;
+    if (suit < 0 || suit > 3) return false;
+    if (rank < 0 || rank > 13) return false;
+    if (mode != FACE_NUMBER && mode != FACE_POKER) return false;
+    return true;
+}
+
+// 严格解析一个整数：整段必须是数字，不接受 "12abc"
+bool parseStrictInt(const std::string& text, int& value) {
+    if (text.empty()) return false;
+    std::istringstream iss(text);
+    int parsed = 0;
+    if (!(iss >> parsed)) return false;
+    std::string rest;
+    if (iss >> rest) return false;   // 还有残留字符，说明不是纯数字
+    value = parsed;
+    return true;
+}
+
+std::vector<std::string> split(const std::string& line, char sep) {
+    std::vector<std::string> parts;
+    if (line.empty()) return parts;
+    size_t start = 0;
+    while (true) {
+        size_t pos = line.find(sep, start);
+        if (pos == std::string::npos) {
+            parts.push_back(line.substr(start));
+            break;
+        }
+        parts.push_back(line.substr(start, pos - start));
+        start = pos + 1;
+    }
+    return parts;
+}
+
+}  // namespace
+
+std::string CardCodec::encode(const Card& card, char sep) {
+    std::ostringstream oss;
+    oss << card.number() << sep << card.suit() << sep << card.rank() << sep
+        << static_cast<int>(card.mode());
+    return oss.str();
+}
+
+bool CardCodec::decode(const std::string& token, char sep, Card& out) {
+    std::vector<std::string> parts = split(token, sep);
+    if (parts.size() != 4) return false;
+
+    int number = 0, suit = 0, rank = 0, mode = 0;
+    if (!parseStrictInt(parts[0], number)) return false;
+    if (!parseStrictInt(parts[1], suit)) return false;
+    if (!parseStrictInt(parts[2], rank)) return false;
+    if (!parseStrictInt(parts[3], mode)) return false;
+    if (!validField(number, suit, rank, mode)) return false;
+
+    out = Card(number, suit, rank, static_cast<CardFaceMode>(mode));
+    return true;
+}
+
+std::string CardCodec::encodeDeck(const Deck& deck, char sep, char sepDeck) {
+    std::ostringstream oss;
+    for (int i = 0; i < deck.size(); ++i) {
+        if (i > 0) oss << sepDeck;
+        oss << encode(deck.at(i), sep);
+    }
+    return oss.str();
+}
+
+bool CardCodec::decodeDeck(const std::string& line, char sep, char sepDeck,
+                           Deck& out) {
+    out.clear();
+    std::vector<std::string> tokens = split(line, sepDeck);
+    for (size_t i = 0; i < tokens.size(); ++i) {
+        Card card;
+        if (!decode(tokens[i], sep, card)) {
+            out.clear();          // 半个牌堆比空牌堆更危险，直接作废
+            return false;
+        }
+        out.append(card);
+    }
+    return true;
 }
 ```
 
@@ -1687,7 +1827,7 @@ void ForcedCardTrick::play(MagicContext& ctx) {
 }
 ```
 
-### A.3 持久化与配置（SaveManager / ScoreManager / ReplayManager / GameSettings）
+### A.3 持久化与配置（SaveManager / SafeFileName / ScoreManager / ReplayManager / GameSettings）
 
 #### GameSettings.h（51 行）
 
@@ -1992,7 +2132,7 @@ void ScoreManager::printRanking() const {
 }
 ```
 
-#### SaveManager.h（46 行）
+#### SaveManager.h（41 行）
 
 ```cpp
 #ifndef SAVEMANAGER_H
@@ -2023,12 +2163,7 @@ struct SaveData {
 class SaveManager {
 private:
     std::string dir_;
-
-    // 玩家名 -> 文件名：非 [A-Za-z0-9_-] 字节做百分号编码，
-    // 中文名不会全部退化成下划线而互相覆盖
-    static std::string sanitize(const std::string& name);
-    // 文件名 -> 玩家名：百分号编码还原，供存档列表显示
-    static std::string decodeName(const std::string& stem);
+    // 文件名编码/还原统一由 SafeFileName 负责，这里不再各写一份
 
 public:
     explicit SaveManager(const std::string& directory = "saves");
@@ -2043,10 +2178,13 @@ public:
 #endif // SAVEMANAGER_H
 ```
 
-#### SaveManager.cpp（181 行）
+#### SaveManager.cpp（134 行）
 
 ```cpp
 #include "SaveManager.h"
+
+#include "CardCodec.h"
+#include "SafeFileName.h"
 
 #include <cctype>
 #include <cstdlib>
@@ -2067,56 +2205,9 @@ bool ensureDirectory(const std::string& path) {
 
 SaveManager::SaveManager(const std::string& directory) : dir_(directory) {}
 
-namespace {
-
-int hexValue(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    return -1;
-}
-
-}  // namespace
-
-std::string SaveManager::sanitize(const std::string& name) {
-    // 逐字节百分号编码：中文名 "张三" 这类名字若统一替换成下划线，
-    // 不同玩家会撞到同一个 .sav 文件，多玩家存档直接失效。
-    static const char* kHex = "0123456789ABCDEF";
-    std::string out;
-    for (size_t i = 0; i < name.size() && out.size() < 120; ++i) {
-        unsigned char c = static_cast<unsigned char>(name[i]);
-        bool safe = std::isalnum(c) || c == '_' || c == '-';
-        if (safe) {
-            out.push_back(static_cast<char>(c));
-        } else {
-            out.push_back('%');
-            out.push_back(kHex[c >> 4]);
-            out.push_back(kHex[c & 0x0F]);
-        }
-    }
-    if (out.empty()) out = "anonymous";
-    return out;
-}
-
-std::string SaveManager::decodeName(const std::string& stem) {
-    std::string out;
-    for (size_t i = 0; i < stem.size(); ++i) {
-        if (stem[i] == '%' && i + 2 < stem.size()) {
-            int hi = hexValue(stem[i + 1]);
-            int lo = hexValue(stem[i + 2]);
-            if (hi >= 0 && lo >= 0) {
-                out.push_back(static_cast<char>(hi * 16 + lo));
-                i += 2;
-                continue;
-            }
-        }
-        out.push_back(stem[i]);
-    }
-    return out;
-}
-
 std::string SaveManager::pathFor(const std::string& player) const {
-    return dir_ + "/" + sanitize(player) + ".sav";
+    // 编码与还原都由 SafeFileName 统一负责（.sav 与 .rpl 共用）
+    return dir_ + "/" + SafeFileName::encode(player) + ".sav";
 }
 
 bool SaveManager::exists(const std::string& player) const {
@@ -2143,9 +2234,7 @@ bool SaveManager::save(const SaveData& data) {
         out << "face=" << data.faceMode << "\n";
         out << "cards=" << data.deck.size() << "\n";
         for (int i = 0; i < data.deck.size(); ++i) {
-            const Card& c = data.deck.at(i);
-            out << c.number() << " " << c.suit() << " " << c.rank() << " "
-                << static_cast<int>(c.mode()) << "\n";
+            out << CardCodec::encode(data.deck.at(i), ' ') << "\n";
         }
         out.close();
         return true;
@@ -2190,11 +2279,10 @@ bool SaveManager::load(const std::string& player, SaveData& data) {
             } else if (line.compare(0, 6, "cards=") == 0) {
                 n = std::atoi(line.substr(6).c_str());
             } else if (!line.empty()) {
-                std::istringstream iss(line);
-                int number, suit, rank, mode;
-                if (!(iss >> number >> suit >> rank >> mode)) return false;
-                data.deck.append(Card(number, suit, rank,
-                                      static_cast<CardFaceMode>(mode)));
+                // 牌的语法与合法性判断统一交给 CardCodec
+                Card card;
+                if (!CardCodec::decode(line, ' ', card)) return false;
+                data.deck.append(card);
             }
         }
 
@@ -2221,11 +2309,92 @@ std::vector<std::string> SaveManager::listPlayers() const {
         std::string name = info.name;
         if (name.size() <= 4) continue;                        // 跳过异常的短文件名
         // 文件名是百分号编码，列表里要还原成玩家真正的名字
-        players.push_back(decodeName(name.substr(0, name.size() - 4)));
+        players.push_back(SafeFileName::decode(name.substr(0, name.size() - 4)));
     } while (_findnext(handle, &info) == 0);
 
     _findclose(handle);
     return players;
+}
+```
+
+#### SafeFileName.h（17 行）
+
+```cpp
+#ifndef SAFEFILENAME_H
+#define SAFEFILENAME_H
+
+#include <string>
+
+// 玩家名 → 文件名的唯一实现。
+// 不能用"非字母数字一律替换成下划线"：中文名会全部退化成 ___，
+// 不同玩家（以及不同回放）就会撞到同一个文件。这里按字节百分号编码。
+class SafeFileName {
+public:
+    // 编码长度上限，防止超长名字撑爆路径
+    static std::string encode(const std::string& name, size_t maxLength = 120);
+    // 还原显示用名字；非编码字符原样返回
+    static std::string decode(const std::string& stem);
+};
+
+#endif // SAFEFILENAME_H
+```
+
+#### SafeFileName.cpp（54 行）
+
+```cpp
+#include "SafeFileName.h"
+
+namespace {
+
+const char* const kHex = "0123456789ABCDEF";
+
+int hexValue(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    return -1;
+}
+
+bool isPlainChar(unsigned char c) {
+    if (c >= 'a' && c <= 'z') return true;
+    if (c >= 'A' && c <= 'Z') return true;
+    if (c >= '0' && c <= '9') return true;
+    return c == '_' || c == '-';
+}
+
+}  // namespace
+
+std::string SafeFileName::encode(const std::string& name, size_t maxLength) {
+    std::string out;
+    for (size_t i = 0; i < name.size() && out.size() + 3 <= maxLength; ++i) {
+        unsigned char c = static_cast<unsigned char>(name[i]);
+        if (isPlainChar(c)) {
+            out.push_back(static_cast<char>(c));
+        } else {
+            out.push_back('%');
+            out.push_back(kHex[c >> 4]);
+            out.push_back(kHex[c & 0x0F]);
+        }
+    }
+    if (out.empty()) out = "anonymous";
+    return out;
+}
+
+std::string SafeFileName::decode(const std::string& stem) {
+    std::string out;
+    for (size_t i = 0; i < stem.size(); ++i) {
+        if (stem[i] == '%' && i + 2 < stem.size()) {
+            int hi = hexValue(stem[i + 1]);
+            int lo = hexValue(stem[i + 2]);
+            if (hi >= 0 && lo >= 0) {
+                out.push_back(static_cast<char>(hi * 16 + lo));
+                i += 2;
+                continue;
+            }
+        }
+        out.push_back(stem[i]);
+    }
+    return out;
 }
 ```
 
@@ -2286,9 +2455,9 @@ public:
 class ReplayManager {
 private:
     std::string dir_;
-    static std::string sanitize(const std::string& name);
+    // 文件名编码交给 SafeFileName，和存档共用一套规则
 
-    // 把牌堆序列化为一行：num,suit,rank,mode;...
+    // 把牌堆序列化为一行：num,suit,rank,mode;...（实现委托 CardCodec）
     static std::string serializeDeck(const Deck& deck);
     static bool parseDeck(const std::string& line, Deck& deck);
 
@@ -2311,12 +2480,14 @@ public:
 #endif // REPLAYMANAGER_H
 ```
 
-#### ReplayManager.cpp（252 行）
+#### ReplayManager.cpp（219 行）
 
 ```cpp
 #include "ReplayManager.h"
 
+#include "CardCodec.h"
 #include "ConsoleUtil.h"
+#include "SafeFileName.h"
 #include "TableView.h"
 
 #include <cctype>
@@ -2372,56 +2543,20 @@ ReplayRecord ReplayRecorder::finish(bool guessedRight) {
 
 ReplayManager::ReplayManager(const std::string& directory) : dir_(directory) {}
 
-std::string ReplayManager::sanitize(const std::string& name) {
-    std::string out;
-    for (size_t i = 0; i < name.size() && out.size() < 40; ++i) {
-        unsigned char c = static_cast<unsigned char>(name[i]);
-        if (std::isalnum(c) || c == '_' || c == '-') out.push_back(static_cast<char>(c));
-        else out.push_back('_');
-    }
-    if (out.empty()) out = "anonymous";
-    return out;
-}
-
 std::string ReplayManager::serializeDeck(const Deck& deck) {
-    std::ostringstream oss;
-    for (int i = 0; i < deck.size(); ++i) {
-        if (i > 0) oss << ";";
-        const Card& c = deck.at(i);
-        oss << c.number() << "," << c.suit() << "," << c.rank() << ","
-            << static_cast<int>(c.mode());
-    }
-    return oss.str();
+    // .rpl 用逗号分隔字段、分号分隔牌；语法与校验都在 CardCodec
+    return CardCodec::encodeDeck(deck, ',', ';');
 }
 
 bool ReplayManager::parseDeck(const std::string& line, Deck& deck) {
-    deck.clear();
-    if (line.empty()) return true;
-    size_t start = 0;
-    while (start <= line.size()) {
-        size_t end = line.find(';', start);
-        std::string token = (end == std::string::npos)
-                                ? line.substr(start) : line.substr(start, end - start);
-        int number, suit, rank, mode;
-        // 逐个读逗号分隔的四个整数
-        std::istringstream iss2(token);
-        char comma1, comma2, comma3;
-        if (!(iss2 >> number >> comma1 >> suit >> comma2 >> rank >> comma3 >> mode)) {
-            return false;
-        }
-        if (comma1 != ',' || comma2 != ',' || comma3 != ',') return false;
-        deck.append(Card(number, suit, rank, static_cast<CardFaceMode>(mode)));
-        if (end == std::string::npos) break;
-        start = end + 1;
-    }
-    return true;
+    return CardCodec::decodeDeck(line, ',', ';', deck);
 }
 
 bool ReplayManager::save(const ReplayRecord& rec, std::string* outFile) {
     try {
         if (!ensureDirectory(dir_)) return false;
         // 文件名：玩家_s_魔术类型_s_序号，避免同名覆盖
-        std::string base = sanitize(rec.playerName);
+        std::string base = SafeFileName::encode(rec.playerName);
         std::string file;
         for (int seq = 1; seq < 1000; ++seq) {
             std::ostringstream name;
@@ -2533,7 +2668,8 @@ std::vector<std::string> ReplayManager::list() const {
 
 std::string ReplayManager::displayName(const std::string& file) const {
     size_t slash = file.find_last_of("/\\");
-    return (slash == std::string::npos) ? file : file.substr(slash + 1);
+    std::string name = (slash == std::string::npos) ? file : file.substr(slash + 1);
+    return SafeFileName::decode(name);   // 把百分号编码还原成可读的玩家名
 }
 
 void ReplayManager::printStep(std::ostream& os, const ReplayStep& step,
@@ -2570,7 +2706,7 @@ void ReplayManager::playback(const ReplayRecord& rec, std::istream& in,
 
 ### A.4 主控与入口（Game / main）
 
-#### Game.h（44 行）
+#### Game.h（50 行）
 
 ```cpp
 #ifndef GAME_H
@@ -2601,6 +2737,12 @@ private:
 
     int readInt(int minVal, int maxVal);
     std::string readLine();
+    // 设置 → 上下文：字段映射只在这里写一次，新增字段不必改两处
+    MagicContext assembleContext() const;
+    // 两条开局路径共用的运行期提问（音效、录制）
+    void askRuntimeOptions(MagicContext& ctx);
+    // 造出对应魔术并跑完（含暂停后的重跑）
+    void runTrick(MagicContext& ctx);
     void newGame();
     void continueGame();
     void playTrick(MagicContext& ctx, MagicTrick& trick);
@@ -2619,7 +2761,7 @@ public:
 #endif // GAME_H
 ```
 
-#### Game.cpp（409 行）
+#### Game.cpp（411 行）
 
 ```cpp
 #include "Game.h"
@@ -2850,8 +2992,33 @@ void Game::playTrick(MagicContext& ctx, MagicTrick& trick) {
     }
 }
 
-void Game::newGame() {
-    std::cout << "\n请输入玩家名称: ";
+MagicContext Game::assembleContext() const {
+    MagicContext ctx;
+    ctx.playerName = playerName_;
+    ctx.showFaces = settings_.showFaces();
+    ctx.animate = settings_.animate();
+    ctx.useColor = settings_.useColor();
+    ctx.sound = settings_.sound();
+    ctx.gameMode = settings_.gameMode();
+    return ctx;
+}
+
+void Game::askRuntimeOptions(MagicContext& ctx) {
+    // 两条开局路径都要问这两个问题，原来各写了一遍
+    std::cout << "音效？(1=开 0=关): ";
+    settings_.setSound(readInt(0, 1) == 1);
+    ctx.sound = settings_.sound();
+
+    std::cout << "录制本局魔术以便回放？(1=是 0=否): ";
+    wantReplay_ = (readInt(0, 1) == 1);
+}
+
+void Game::runTrick(MagicContext& ctx) {
+    std::unique_ptr<MagicTrick> trick = makeTrick(trickType_);
+    playTrick(ctx, *trick);
+}
+
+void Game::newGame() {    std::cout << "\n请输入玩家名称: ";
     playerName_ = readLine();
     if (playerName_.empty()) playerName_ = "anonymous";
 
@@ -2888,27 +3055,16 @@ void Game::newGame() {
     std::cout << "花色颜色？(1=开 0=关): ";
     settings_.setUseColor(readInt(0, 1) == 1);
 
-    std::cout << "音效？(1=开 0=关): ";
-    settings_.setSound(readInt(0, 1) == 1);
+    MagicContext ctx = assembleContext();
+    askRuntimeOptions(ctx);
 
-    std::cout << "录制本局魔术以便回放？(1=是 0=否): ";
-    wantReplay_ = (readInt(0, 1) == 1);
-
-    MagicContext ctx;
-    ctx.playerName = playerName_;
-    ctx.showFaces = settings_.showFaces();
-    ctx.animate = settings_.animate();
-    ctx.useColor = settings_.useColor();
-    ctx.sound = settings_.sound();
-    ctx.gameMode = settings_.gameMode();
     if (settings_.faceMode() == GameSettings::FACE_POKER) {
         ctx.deck.initPoker(settings_.deckSize());   // 标准扑克牌面，花色颜色才有意义
     } else {
         ctx.deck.initNumbers(settings_.deckSize());
     }
 
-    std::unique_ptr<MagicTrick> trick = makeTrick(trickType_);
-    playTrick(ctx, *trick);
+    runTrick(ctx);
 }
 
 void Game::continueGame() {
@@ -2949,29 +3105,17 @@ void Game::continueGame() {
     settings_.setFaceMode(data.faceMode);
     scoreState_.score = data.score;   // 继续游戏时累计积分接着算，不清零
 
-    MagicContext ctx;
-    ctx.playerName = data.playerName;
-    ctx.showFaces = data.showFaces;
+    // 与 newGame 共用同一份设置映射，只有存档独有的三项在这里补
+    MagicContext ctx = assembleContext();
     ctx.round = data.round;
     ctx.deck = data.deck;
-    ctx.animate = settings_.animate();
-    ctx.useColor = settings_.useColor();
-    ctx.sound = settings_.sound();
-    ctx.gameMode = settings_.gameMode();
     ctx.forcedNumber = data.forcedNumber;
     if (ctx.forcedNumber < 0 || ctx.forcedNumber > data.deck.size()) {
         ctx.forcedNumber = 0;   // 存档被篡改时退化为重新选牌
     }
 
-    std::cout << "音效？(1=开 0=关): ";
-    settings_.setSound(readInt(0, 1) == 1);
-    ctx.sound = settings_.sound();
-
-    std::cout << "录制本局魔术以便回放？(1=是 0=否): ";
-    wantReplay_ = (readInt(0, 1) == 1);
-
-    std::unique_ptr<MagicTrick> trick = makeTrick(trickType_);
-    playTrick(ctx, *trick);
+    askRuntimeOptions(ctx);
+    runTrick(ctx);
 }
 
 void Game::replayMenu() {
@@ -3057,11 +3201,12 @@ int main() {
 
 ### A.5 自动化测试（test_algorithm.cpp）
 
-#### test_algorithm.cpp（575 行）
+#### test_algorithm.cpp（641 行）
 
 ```cpp
 // 阶段一/二/三自动化测试：三轮算法、内存管理、运算符重载、多态、存档、计分排行榜
 #include "Card.h"
+#include "CardCodec.h"
 #include "Deck.h"
 #include "ClassicTrick.h"
 #include "ForcedCardTrick.h"
@@ -3069,6 +3214,7 @@ int main() {
 #include "GameSettings.h"
 #include "ScoreManager.h"
 #include "ReplayManager.h"
+#include "SafeFileName.h"
 #include "RoundLoop.h"
 #include "TableView.h"
 
@@ -3627,6 +3773,70 @@ int main() {
         std::remove("test_ranking_tmp.txt");
     }
     std::cout << "  [20/20] 排行榜同名去重与模式隔离测试完成\n";
+
+    // 21) CardCodec：两种文件方言共用一套语法与校验
+    {
+        Deck d = makeSequentialDeck(21);
+
+        // 空格方言（.sav 每行一张）
+        std::string token = CardCodec::encode(d.at(3), ' ');
+        CHECK(token == "4 3 4 0");
+        Card back;
+        CHECK(CardCodec::decode(token, ' ', back));
+        CHECK(back == d.at(3));
+        CHECK(back.suit() == 3 && back.rank() == 4);
+
+        // 逗号方言（.rpl 一叠一行）整叠往返
+        std::string deckLine = CardCodec::encodeDeck(d, ',', ';');
+        Deck parsed;
+        CHECK(CardCodec::decodeDeck(deckLine, ',', ';', parsed));
+        CHECK(parsed.size() == d.size());
+        for (int i = 0; i < d.size() && i < parsed.size(); ++i) {
+            CHECK(parsed.at(i).number() == d.at(i).number());
+            CHECK(parsed.at(i).suit() == d.at(i).suit());
+            CHECK(parsed.at(i).rank() == d.at(i).rank());
+        }
+
+        // 坏数据必须拒绝：方言不符、字段缺失、越界、非数字、尾随字符
+        Card bad;
+        CHECK(!CardCodec::decode("1,2,3,4", ' ', bad));
+        CHECK(!CardCodec::decode("1 2 3", ' ', bad));
+        CHECK(!CardCodec::decode("1 2 3 9", ' ', bad));
+        CHECK(!CardCodec::decode("1 9 3 0", ' ', bad));
+        CHECK(!CardCodec::decode("1 2 x 0", ' ', bad));
+        CHECK(!CardCodec::decode("1 2 3 0abc", ' ', bad));
+
+        Deck partial;
+        CHECK(!CardCodec::decodeDeck("1,2,3,0;9,9,9,0", ',', ';', partial));
+        CHECK(partial.size() == 0);      // 一坏整叠作废，不留半个牌堆
+
+        Deck empty;
+        CHECK(CardCodec::decodeDeck("", ',', ';', empty));
+        CHECK(empty.size() == 0);
+    }
+    std::cout << "  [21/21] CardCodec 两种方言与坏数据拒绝测试完成\n";
+
+    // 22) SafeFileName：中文名互不相同、可还原，回放列表显示可读名字
+    {
+        CHECK(SafeFileName::encode("张三") != SafeFileName::encode("李四"));
+        CHECK(SafeFileName::encode("张三") == "%E5%BC%A0%E4%B8%89");
+        CHECK(SafeFileName::decode(SafeFileName::encode("张三")) == "张三");
+        CHECK(SafeFileName::encode("a/b:c*?").find('/') == std::string::npos);
+        CHECK(SafeFileName::encode("") == "anonymous");
+
+        std::system("if exist test_replays_tmp rmdir /s /q test_replays_tmp > nul");
+        ReplayManager rm("test_replays_tmp");
+        ReplayRecord rec;
+        rec.playerName = "张三";
+        rec.deckSize = 21;
+        rec.finalIndex = 10;
+        std::string file;
+        CHECK(rm.save(rec, &file));
+        std::vector<std::string> files = rm.list();
+        CHECK(files.size() == 1);
+        CHECK(rm.displayName(files[0]).find("张三") != std::string::npos);
+    }
+    std::cout << "  [22/22] SafeFileName 编码唯一性与回放文件名可读性测试完成\n";
 
     if (g_failures == 0) {
         std::cout << "\n结果：全部通过 ✅\n";

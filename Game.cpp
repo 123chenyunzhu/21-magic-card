@@ -226,8 +226,33 @@ void Game::playTrick(MagicContext& ctx, MagicTrick& trick) {
     }
 }
 
-void Game::newGame() {
-    std::cout << "\n请输入玩家名称: ";
+MagicContext Game::assembleContext() const {
+    MagicContext ctx;
+    ctx.playerName = playerName_;
+    ctx.showFaces = settings_.showFaces();
+    ctx.animate = settings_.animate();
+    ctx.useColor = settings_.useColor();
+    ctx.sound = settings_.sound();
+    ctx.gameMode = settings_.gameMode();
+    return ctx;
+}
+
+void Game::askRuntimeOptions(MagicContext& ctx) {
+    // 两条开局路径都要问这两个问题，原来各写了一遍
+    std::cout << "音效？(1=开 0=关): ";
+    settings_.setSound(readInt(0, 1) == 1);
+    ctx.sound = settings_.sound();
+
+    std::cout << "录制本局魔术以便回放？(1=是 0=否): ";
+    wantReplay_ = (readInt(0, 1) == 1);
+}
+
+void Game::runTrick(MagicContext& ctx) {
+    std::unique_ptr<MagicTrick> trick = makeTrick(trickType_);
+    playTrick(ctx, *trick);
+}
+
+void Game::newGame() {    std::cout << "\n请输入玩家名称: ";
     playerName_ = readLine();
     if (playerName_.empty()) playerName_ = "anonymous";
 
@@ -264,27 +289,16 @@ void Game::newGame() {
     std::cout << "花色颜色？(1=开 0=关): ";
     settings_.setUseColor(readInt(0, 1) == 1);
 
-    std::cout << "音效？(1=开 0=关): ";
-    settings_.setSound(readInt(0, 1) == 1);
+    MagicContext ctx = assembleContext();
+    askRuntimeOptions(ctx);
 
-    std::cout << "录制本局魔术以便回放？(1=是 0=否): ";
-    wantReplay_ = (readInt(0, 1) == 1);
-
-    MagicContext ctx;
-    ctx.playerName = playerName_;
-    ctx.showFaces = settings_.showFaces();
-    ctx.animate = settings_.animate();
-    ctx.useColor = settings_.useColor();
-    ctx.sound = settings_.sound();
-    ctx.gameMode = settings_.gameMode();
     if (settings_.faceMode() == GameSettings::FACE_POKER) {
         ctx.deck.initPoker(settings_.deckSize());   // 标准扑克牌面，花色颜色才有意义
     } else {
         ctx.deck.initNumbers(settings_.deckSize());
     }
 
-    std::unique_ptr<MagicTrick> trick = makeTrick(trickType_);
-    playTrick(ctx, *trick);
+    runTrick(ctx);
 }
 
 void Game::continueGame() {
@@ -325,29 +339,17 @@ void Game::continueGame() {
     settings_.setFaceMode(data.faceMode);
     scoreState_.score = data.score;   // 继续游戏时累计积分接着算，不清零
 
-    MagicContext ctx;
-    ctx.playerName = data.playerName;
-    ctx.showFaces = data.showFaces;
+    // 与 newGame 共用同一份设置映射，只有存档独有的三项在这里补
+    MagicContext ctx = assembleContext();
     ctx.round = data.round;
     ctx.deck = data.deck;
-    ctx.animate = settings_.animate();
-    ctx.useColor = settings_.useColor();
-    ctx.sound = settings_.sound();
-    ctx.gameMode = settings_.gameMode();
     ctx.forcedNumber = data.forcedNumber;
     if (ctx.forcedNumber < 0 || ctx.forcedNumber > data.deck.size()) {
         ctx.forcedNumber = 0;   // 存档被篡改时退化为重新选牌
     }
 
-    std::cout << "音效？(1=开 0=关): ";
-    settings_.setSound(readInt(0, 1) == 1);
-    ctx.sound = settings_.sound();
-
-    std::cout << "录制本局魔术以便回放？(1=是 0=否): ";
-    wantReplay_ = (readInt(0, 1) == 1);
-
-    std::unique_ptr<MagicTrick> trick = makeTrick(trickType_);
-    playTrick(ctx, *trick);
+    askRuntimeOptions(ctx);
+    runTrick(ctx);
 }
 
 void Game::replayMenu() {
