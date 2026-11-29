@@ -10,7 +10,7 @@
 6. 动态内存管理
 7. 测试结果
 8. 项目不足与改进方向
-9. 附 A：完整源代码（29 个源文件全文，按文件逐个，未省略）
+9. 附 A：完整源代码（33 个源文件全文，按文件逐个，未省略）
 
 ---
 
@@ -83,6 +83,8 @@
 | `ConsoleUtil` | 控制台美化：花色颜色、动画、延时、高亮、音效 |
 | `TableView` | 三列牌面渲染：魔术进行中与回放共用，支持隐藏牌面/着色/动画 |
 | `RoundLoop` | 三轮回合骨架：发牌 → 显示 → 取列 → 收牌 → 录音 → 音效 → 提示 |
+| `Answer` | 一次提问的三种结局：拿到值 / 暂停 / 输入结束（不可混淆） |
+| `Prompt` | 交互提问的唯一入口：P 暂停、空行继续、非法重问、流结束单独报告 |
 | `ColumnChooser` | 抽象基类：每轮由谁决定"选哪一列"，由魔术派生类提供具体策略 |
 | `ReplayRecorder` / `ReplayManager` | 魔术过程录制与回放 |
 | `Game` | 主控：菜单、多态调度、暂停恢复、各模块集成 |
@@ -190,7 +192,7 @@ p* = m + floor(p* / 3)
 
 ## 7. 测试结果
 
-自动化测试程序 `test_algorithm.exe` 共 **22 组测试全部通过**：
+自动化测试程序 `test_algorithm.exe` 共 **23 组测试全部通过**：
 
 | 编号 | 测试内容 |
 |---|---|
@@ -216,6 +218,7 @@ p* = m + floor(p* / 3)
 | 20 | 排行榜同名去重：同一玩家同一模式只留最高分，不同模式互不影响 |
 | 21 | `CardCodec` 两种方言往返一致；越界、非数字、尾随字符、半截牌堆一律拒绝 |
 | 22 | `SafeFileName` 中文名编码唯一且可还原，回放列表显示可读名字 |
+| 23 | `Prompt` 三种结局可区分（值 / P / 输入结束），非法与越界输入重问 |
 
 ### 7.1 与任务书"第四部分：测试说明"逐条对应
 
@@ -254,6 +257,8 @@ p* = m + floor(p* / 3)
 | `makeTrick` + `playTrick` 两处重复 | `Game::runTrick()` |
 | 牌的文本语法两套：`.sav` 空格逐行、`.rpl` 逗号分号，各写一份校验 | `CardCodec` 一套语法与校验，差异降级为两个分隔符 adapter |
 | 玩家名 → 文件名两套（存档、回放），中文名都退化成下划线 | `SafeFileName` 一处百分号编码，两个调用方共用 |
+| "暂停"被编码成 `0` / `false` / `-1` 三种返回值，输入结束被当成暂停 | `Answer` 三结局 + `Prompt` 唯一入口；`Deck::operator>>` 退化为 adapter |
+| 每处提问各写一遍"读一行、去空白、认 P" | 五处调用点共用 `Prompt`，删掉 3 份本地助手 |
 
 重构前后磁盘格式逐字节不变：测试 10（存档往返）、16（回放往返）未改一行断言仍全部通过。
 
@@ -322,9 +327,9 @@ test_algorithm.exe
 ## 附 A：完整源代码（按文件逐个提供，未省略）
 
 下列代码由仓库中的源文件逐字节拼接生成，与编译 CardMagic.exe / test_algorithm.exe 的输入完全一致。
-全文共 29 个文件：头文件 14 个、实现 13 个、入口 1 个、测试 1 个。
+全文共 33 个文件：头文件 16 个、实现 15 个、入口 1 个、测试 1 个。
 
-### A.1 基础数据与显示（Card / CardCodec / Deck / ConsoleUtil / TableView / RoundLoop）
+### A.1 基础数据、输入与显示（Card / CardCodec / Deck / Prompt / ConsoleUtil / TableView / RoundLoop）
 
 #### Card.h（52 行）
 
@@ -571,13 +576,14 @@ bool CardCodec::decodeDeck(const std::string& line, char sep, char sepDeck,
 }
 ```
 
-#### Deck.h（57 行）
+#### Deck.h（61 行）
 
 ```cpp
 #ifndef DECK_H
 #define DECK_H
 
 #include "Card.h"
+#include "Prompt.h"
 #include <iosfwd>
 
 // Deck：使用 Card** 动态数组管理一叠牌，自行实现深拷贝与释放。
@@ -586,7 +592,7 @@ private:
     Card** cards_;      // 动态指针数组，每个元素指向一个独立的 Card 对象
     int capacity_;      // 当前容量
     int count_;         // 当前牌数
-    int lastChoice_;    // >> 运算符读取到的列号（1/2/3）
+    Answer lastAnswer_; // >> 读到的答案：列号 / 暂停 / 输入结束
 
     void copyFrom(const Deck& other);  // 深拷贝（异常安全）
     void release();                    // 释放所有动态资源
@@ -599,7 +605,10 @@ public:
     ~Deck();
 
     int size() const { return count_; }
-    int lastChoice() const { return lastChoice_; }
+    // >> 的完整答案：调用方据此区分"选了第几列"与"暂停 / 输入结束"
+    Answer lastAnswer() const { return lastAnswer_; }
+    // 兼容接口：0 表示没拿到列号（暂停或输入结束），供课程要求的 >> 演示使用
+    int lastChoice() const { return lastAnswer_.hasValue() ? lastAnswer_.first : 0; }
 
     Card& at(int index);
     const Card& at(int index) const;
@@ -633,7 +642,7 @@ public:
 #endif // DECK_H
 ```
 
-#### Deck.cpp（269 行）
+#### Deck.cpp（254 行）
 
 ```cpp
 #include "Deck.h"
@@ -670,9 +679,9 @@ void shuffleVector(std::vector<int>& ids) {
 
 }  // namespace
 
-Deck::Deck() : cards_(NULL), capacity_(0), count_(0), lastChoice_(0) {}
+Deck::Deck() : cards_(NULL), capacity_(0), count_(0), lastAnswer_(Answer()) {}
 
-Deck::Deck(int capacity) : cards_(NULL), capacity_(0), count_(0), lastChoice_(0) {
+Deck::Deck(int capacity) : cards_(NULL), capacity_(0), count_(0), lastAnswer_(Answer()) {
     if (capacity > 0) {
         cards_ = new Card*[capacity];   // 可能抛 std::bad_alloc
         capacity_ = capacity;
@@ -680,14 +689,14 @@ Deck::Deck(int capacity) : cards_(NULL), capacity_(0), count_(0), lastChoice_(0)
 }
 
 Deck::Deck(const Deck& other)
-    : cards_(NULL), capacity_(0), count_(0), lastChoice_(other.lastChoice_) {
+    : cards_(NULL), capacity_(0), count_(0), lastAnswer_(other.lastAnswer_) {
     copyFrom(other);
 }
 
 Deck& Deck::operator=(const Deck& other) {
     if (this != &other) {
         release();
-        lastChoice_ = other.lastChoice_;
+        lastAnswer_ = other.lastAnswer_;
         copyFrom(other);
     }
     return *this;
@@ -885,25 +894,174 @@ std::ostream& operator<<(std::ostream& os, const Deck& deck) {
 }
 
 std::istream& operator>>(std::istream& is, Deck& deck) {
-    // 逐次读取一个记号：1/2/3 为合法列号，P 表示暂停（lastChoice_=0），
-    // 其余输入循环提示，直到读到合法值或输入流结束。
-    std::string token;
+    // 课程要求的 >> 重载保留为 adapter：真正"读一行 → 三种结局"的规则在 Prompt，
+    // 这里只把答案挂到牌堆上，供 lastChoice() / lastAnswer() 取用。
+    deck.lastAnswer_ = Prompt::askInt(is, std::cout, "", 1, 3);
+    return is;
+}
+```
+
+#### Prompt.h（48 行）
+
+```cpp
+#ifndef PROMPT_H
+#define PROMPT_H
+
+#include <iosfwd>
+#include <string>
+
+// 一次提问的答案：只有三种结局。
+// 以前"观众按了 P"被编码成 0 / false / -1 三种返回值，而且"输入结束"被当成暂停，
+// 调用方必须逐处记住约定。现在统一在这里区分：拿到值 / 暂停 / 输入结束。
+struct Answer {
+    enum Outcome { VALUE, PAUSE, END };
+
+    Outcome outcome;
+    int first;    // 第一个数值（列号 / 行号 / 回车=0）
+    int second;   // 第二个数值（行号）
+
+    Answer() : outcome(END), first(0), second(0) {}
+
+    bool hasValue() const { return outcome == VALUE; }
+    bool stopped() const { return outcome != VALUE; }  // 暂停或输入结束
+
+    static Answer value(int v, int w = 0);
+    static Answer pause();
+    static Answer end();
+};
+
+// 交互提问的唯一入口：P/p 暂停、空行继续、流结束可区分、非法输入循环提示。
+class Prompt {
+public:
+    // 读一个整数（minValue~maxValue）
+    static Answer askInt(std::istream& in, std::ostream& out,
+                         const std::string& prefix, int minValue, int maxValue);
+
+    // 读"列号 行号"：列固定 1~3，行 1~rows
+    static Answer askPair(std::istream& in, std::ostream& out,
+                          const std::string& prefix, int rows,
+                          const std::string& retryHint);
+
+    // 回车继续 / P 暂停
+    static Answer waitEnter(std::istream& in, std::ostream& out,
+                            const std::string& prefix);
+
+    // y/n：回车或 n 视为否，输入结束也视为否
+    static bool askYesNo(std::istream& in, std::ostream& out,
+                         const std::string& prefix);
+};
+
+#endif // PROMPT_H
+```
+
+#### Prompt.cpp（106 行）
+
+```cpp
+#include "Prompt.h"
+
+#include <istream>
+#include <ostream>
+#include <sstream>
+
+#include "ConsoleUtil.h"
+
+namespace {
+
+bool isPauseToken(const std::string& line) {
+    return line == "P" || line == "p";
+}
+
+}  // namespace
+
+Answer Answer::value(int v, int w) {
+    Answer a;
+    a.outcome = VALUE;
+    a.first = v;
+    a.second = w;
+    return a;
+}
+
+Answer Answer::pause() {
+    Answer a;
+    a.outcome = PAUSE;
+    return a;
+}
+
+Answer Answer::end() {
+    Answer a;
+    a.outcome = END;
+    return a;
+}
+
+Answer Prompt::askInt(std::istream& in, std::ostream& out,
+                      const std::string& prefix, int minValue, int maxValue) {
     while (true) {
-        if (!(is >> token)) {
-            is.clear();
-            deck.lastChoice_ = 0;      // 输入结束按暂停处理，避免死循环
-            return is;
+        out << prefix;
+        out.flush();
+
+        std::string line;
+        if (!std::getline(in, line)) return Answer::end();
+        line = ConsoleUtil::trimLine(line);
+
+        if (isPauseToken(line)) return Answer::pause();
+        if (line.empty()) return Answer::value(0);      // 空行 = 继续
+
+        std::istringstream iss(line);
+        int v = 0;
+        std::string extra;
+        if ((iss >> v) && !(iss >> extra) && v >= minValue && v <= maxValue) {
+            return Answer::value(v);
         }
-        if (token == "P" || token == "p") {
-            deck.lastChoice_ = 0;
-            return is;
-        }
-        if (token.size() == 1 && token[0] >= '1' && token[0] <= '3') {
-            deck.lastChoice_ = token[0] - '0';
-            return is;
-        }
-        std::cout << "  [提示] 只能输入 1、2、3，或输入 P 暂停，请重新输入: ";
+        out << "  [提示] 只能输入 " << minValue << "~" << maxValue
+            << "，或 P 暂停，请重新输入: ";
     }
+}
+
+Answer Prompt::askPair(std::istream& in, std::ostream& out,
+                       const std::string& prefix, int rows,
+                       const std::string& retryHint) {
+    while (true) {
+        out << prefix;
+        out.flush();
+
+        std::string line;
+        if (!std::getline(in, line)) return Answer::end();
+        line = ConsoleUtil::trimLine(line);
+
+        if (isPauseToken(line)) return Answer::pause();
+
+        std::istringstream iss(line);
+        int c = 0, r = 0;
+        std::string extra;
+        if ((iss >> c >> r) && !(iss >> extra) &&
+            c >= 1 && c <= 3 && r >= 1 && r <= rows) {
+            return Answer::value(c, r);
+        }
+        out << retryHint;
+    }
+}
+
+Answer Prompt::waitEnter(std::istream& in, std::ostream& out,
+                         const std::string& prefix) {
+    out << prefix;
+    out.flush();
+
+    std::string line;
+    if (!std::getline(in, line)) return Answer::end();   // 输入结束不再冒充"继续"
+    line = ConsoleUtil::trimLine(line);
+    if (isPauseToken(line)) return Answer::pause();
+    return Answer::value(0);
+}
+
+bool Prompt::askYesNo(std::istream& in, std::ostream& out,
+                      const std::string& prefix) {
+    out << prefix;
+    out.flush();
+
+    std::string line;
+    if (!std::getline(in, line)) return false;
+    line = ConsoleUtil::trimLine(line);
+    return line == "y" || line == "Y" || line == "yes" || line == "YES";
 }
 ```
 
@@ -1544,20 +1702,20 @@ public:
 #endif // CLASSICTRICK_H
 ```
 
-#### ClassicTrick.cpp（91 行）
+#### ClassicTrick.cpp（84 行）
 
 ```cpp
 #include "ClassicTrick.h"
 
 #include <iomanip>
 #include <iostream>
-#include <limits>
 #include <sstream>
 #include <string>
 
 #include "ConsoleUtil.h"
 #include "Deck.h"
 #include "GameSettings.h"
+#include "Prompt.h"
 #include "RoundLoop.h"
 
 namespace {
@@ -1572,11 +1730,10 @@ public:
         (void)round;
         (void)columns;
         out_ << "\n  记住的牌在第几列？(1/2/3，P 暂停): ";
-        in_ >> ctx.deck;   // 非法输入由 >> 内部提示并重问
-        in_.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
-        int selected = ctx.deck.lastChoice();   // 0 表示观众暂停
-        if (selected == 0) return ColumnChoice::pause();
-        return ColumnChoice::pick(selected - 1);
+        in_ >> ctx.deck;   // >> 是 adapter，三种结局在 lastAnswer() 里
+        Answer answer = ctx.deck.lastAnswer();
+        if (!answer.hasValue()) return ColumnChoice::pause();
+        return ColumnChoice::pick(answer.first - 1);
     }
 
 private:
@@ -1600,14 +1757,11 @@ void ClassicTrick::play(MagicContext& ctx) {
         std::cout << "\n>>> 准备：我会把 " << ctx.deck.size()
                   << " 张牌分成三列铺开。\n";
         std::cout << ">>> 铺开后请默记其中一张，不要告诉程序。\n";
-        std::cout << "  按回车开始第一轮（P 暂停）: ";
-        std::string ready;
-        if (std::getline(std::cin, ready)) {
-            ready = ConsoleUtil::trimLine(ready);
-            if (ready == "P" || ready == "p") {   // 暂停入口
-                ctx.interrupted = true;
-                return;
-            }
+        Answer ready = Prompt::waitEnter(std::cin, std::cout,
+                                         "  按回车开始第一轮（P 暂停）: ");
+        if (ready.stopped()) {          // P 或输入结束都退回主菜单
+            ctx.interrupted = true;
+            return;
         }
     }
 
@@ -1625,11 +1779,8 @@ void ClassicTrick::play(MagicContext& ctx) {
     std::cout << "\n==================================================\n  ";
     ConsoleUtil::printHighlight(reveal.str(), ctx.useColor);
     std::cout << "\n==================================================\n";
-    std::cout << "  这是你默记的那张牌吗？(y/n): ";
-    std::string answer;
-    std::getline(std::cin, answer);
-    answer = ConsoleUtil::trimLine(answer);
-    ctx.guessedRight = (answer == "y" || answer == "Y");
+    ctx.guessedRight = Prompt::askYesNo(std::cin, std::cout,
+                                        "  这是你默记的那张牌吗？(y/n): ");
     if (ctx.guessedRight) {
         ConsoleUtil::soundSuccess(ctx.sound);
         std::cout << "  ✨ 魔术成功！\n\n";
@@ -1664,7 +1815,7 @@ public:
 #endif // FORCEDCARDTRICK_H
 ```
 
-#### ForcedCardTrick.cpp（158 行）
+#### ForcedCardTrick.cpp（129 行）
 
 ```cpp
 #include "ForcedCardTrick.h"
@@ -1676,42 +1827,10 @@ public:
 #include "ConsoleUtil.h"
 #include "Deck.h"
 #include "GameSettings.h"
+#include "Prompt.h"
 #include "RoundLoop.h"
 
 namespace {
-
-// 读"列号 行号"；输入 P 或读流结束返回 false（暂停）
-bool readCardChoice(const Deck columns[3], std::istream& in, std::ostream& out,
-                    int* col, int* row) {
-    const int rows = columns[0].size();
-    while (true) {
-        std::string line;
-        if (!std::getline(in, line)) return false;
-        line = ConsoleUtil::trimLine(line);
-        if (line == "P" || line == "p") return false;
-        std::istringstream iss(line);
-        int c = 0, r = 0;
-        std::string extra;
-        if ((iss >> c >> r) && !(iss >> extra) &&
-            c >= 1 && c <= 3 && r >= 1 && r <= rows) {
-            *col = c - 1;
-            *row = r - 1;
-            return true;
-        }
-        out << "  [提示] 请输入“列号 行号”（如 2 4；列 1~3，行 1~"
-            << rows << "），或 P 暂停: ";
-    }
-}
-
-// 回车继续 / P 暂停；返回 false 表示暂停
-bool waitOrPause(std::istream& in, std::ostream& out) {
-    out << "  回车继续，P 暂停: ";
-    std::string line;
-    if (!std::getline(in, line)) return false;
-    line = ConsoleUtil::trimLine(line);
-    if (line == "P" || line == "p") return false;
-    return true;
-}
 
 int findColumn(const Deck columns[3], int cardNumber) {
     for (int c = 0; c < 3; ++c) {
@@ -1731,18 +1850,24 @@ public:
                                MagicContext& ctx) {
         (void)round;
         if (ctx.forcedNumber == 0) {
-            out_ << "\n  请点一张牌（列号 行号，如 2 4），P 暂停: ";
-            int col = 0, row = 0;
-            if (!readCardChoice(columns, in_, out_, &col, &row)) {
-                return ColumnChoice::pause();
-            }
+            const int rows = columns[0].size();
+            std::ostringstream hint;
+            hint << "  [提示] 请输入“列号 行号”（如 2 4；列 1~3，行 1~"
+                 << rows << "），或 P 暂停: ";
+            Answer answer = Prompt::askPair(
+                in_, out_, "\n  请点一张牌（列号 行号，如 2 4），P 暂停: ",
+                rows, hint.str());
+            if (!answer.hasValue()) return ColumnChoice::pause();
+            const int col = answer.first - 1;
+            const int row = answer.second - 1;
             ctx.forcedNumber = columns[col].at(row).number();
             out_ << "  [锁定] 你点中的牌是第 " << ctx.forcedNumber << " 号牌。\n";
             return ColumnChoice::pick(col);
         }
 
         // 第 2/3 轮由程序自动定位，但仍留暂停入口（P 暂停 / 回车继续）
-        if (!waitOrPause(in_, out_)) return ColumnChoice::pause();
+        Answer ready = Prompt::waitEnter(in_, out_, "  回车继续，P 暂停: ");
+        if (ready.stopped()) return ColumnChoice::pause();
         int selected = findColumn(columns, ctx.forcedNumber);
         if (selected < 0) {
             out_ << "  [异常] 目标牌不在牌堆中，本次迫牌中止。\n";
@@ -1812,11 +1937,8 @@ void ForcedCardTrick::play(MagicContext& ctx) {
     std::cout << "\n==================================================\n  ";
     ConsoleUtil::printHighlight(reveal.str(), ctx.useColor);
     std::cout << "\n==================================================\n";
-    std::cout << "  这是你点中的那张牌吗？(y/n): ";
-    std::string answer;
-    std::getline(std::cin, answer);
-    answer = ConsoleUtil::trimLine(answer);
-    ctx.guessedRight = (answer == "y" || answer == "Y");
+    ctx.guessedRight = Prompt::askYesNo(std::cin, std::cout,
+                                        "  这是你点中的那张牌吗？(y/n): ");
     if (ctx.guessedRight) {
         ConsoleUtil::soundSuccess(ctx.sound);
         std::cout << "  ✨ 迫牌成功！\n\n";
@@ -2480,13 +2602,14 @@ public:
 #endif // REPLAYMANAGER_H
 ```
 
-#### ReplayManager.cpp（219 行）
+#### ReplayManager.cpp（225 行）
 
 ```cpp
 #include "ReplayManager.h"
 
 #include "CardCodec.h"
 #include "ConsoleUtil.h"
+#include "Prompt.h"
 #include "SafeFileName.h"
 #include "TableView.h"
 
@@ -2688,11 +2811,16 @@ void ReplayManager::playback(const ReplayRecord& rec, std::istream& in,
               << "　牌堆: " << rec.deckSize << " 张\n";
     for (size_t i = 0; i < rec.steps.size(); ++i) {
         printStep(std::cout, rec.steps[i], rec.showFaces, useColor);
-        std::cout << "  [按回车继续] ";
         if (animate) ConsoleUtil::sleepMs(200);
-        std::string dummy;
-        std::getline(in, dummy);
+        Prompt::waitEnter(in, std::cout, "  [按回车继续] ");   // 回放不响应暂停
     }
+
+    if (rec.steps.empty()) {
+        std::cout << "\n  [提示] 该回放没有记录任何轮次。\n";
+        std::cout << "========== 回放结束 ==========\n";
+        return;
+    }
+
     std::cout << "\n  ---- 揭晓 ----\n";
     const ReplayStep& last = rec.steps.back();
     std::ostringstream reveal;
@@ -3201,7 +3329,7 @@ int main() {
 
 ### A.5 自动化测试（test_algorithm.cpp）
 
-#### test_algorithm.cpp（641 行）
+#### test_algorithm.cpp（695 行）
 
 ```cpp
 // 阶段一/二/三自动化测试：三轮算法、内存管理、运算符重载、多态、存档、计分排行榜
@@ -3214,6 +3342,7 @@ int main() {
 #include "GameSettings.h"
 #include "ScoreManager.h"
 #include "ReplayManager.h"
+#include "Prompt.h"
 #include "SafeFileName.h"
 #include "RoundLoop.h"
 #include "TableView.h"
@@ -3837,6 +3966,59 @@ int main() {
         CHECK(rm.displayName(files[0]).find("张三") != std::string::npos);
     }
     std::cout << "  [22/22] SafeFileName 编码唯一性与回放文件名可读性测试完成\n";
+
+    // 23) Prompt：三种结局可区分、非法输入重问
+    {
+        std::istringstream in1("2\n");
+        std::ostringstream out1;
+        Answer a1 = Prompt::askInt(in1, out1, "", 1, 3);
+        CHECK(a1.hasValue() && a1.first == 2);
+
+        std::istringstream in2("P\n");
+        std::ostringstream out2;
+        Answer a2 = Prompt::askInt(in2, out2, "", 1, 3);
+        CHECK(a2.outcome == Answer::PAUSE && !a2.hasValue());
+
+        std::istringstream in3("");            // 输入结束
+        std::ostringstream out3;
+        Answer a3 = Prompt::askInt(in3, out3, "", 1, 3);
+        CHECK(a3.outcome == Answer::END);      // 旧实现把它当成暂停
+
+        std::istringstream in4("abc\n9\n3\n"); // 非法 → 越界 → 合法
+        std::ostringstream out4;
+        Answer a4 = Prompt::askInt(in4, out4, "", 1, 3);
+        CHECK(a4.hasValue() && a4.first == 3);
+        CHECK(out4.str().find("[提示]") != std::string::npos);
+
+        std::istringstream in5("2 4\n");
+        std::ostringstream out5;
+        Answer a5 = Prompt::askPair(in5, out5, "", 7, "retry: ");
+        CHECK(a5.hasValue() && a5.first == 2 && a5.second == 4);
+
+        std::istringstream in6("2 9\n1 1\n");  // 行号越界 → 重问
+        std::ostringstream out6;
+        Answer a6 = Prompt::askPair(in6, out6, "", 7, "retry: ");
+        CHECK(a6.hasValue() && a6.first == 1 && a6.second == 1);
+        CHECK(out6.str().find("retry") != std::string::npos);
+
+        std::istringstream in7("\n");          // 回车继续
+        std::ostringstream out7;
+        Answer a7 = Prompt::waitEnter(in7, out7, "go: ");
+        CHECK(a7.hasValue() && a7.first == 0);
+
+        std::istringstream in8("");            // 输入结束不再冒充"继续"
+        std::ostringstream out8;
+        Answer a8 = Prompt::waitEnter(in8, out8, "go: ");
+        CHECK(a8.outcome == Answer::END);
+
+        std::istringstream in9("Y\n");
+        std::ostringstream out9;
+        CHECK(Prompt::askYesNo(in9, out9, "? "));
+        std::istringstream in10("n\n");
+        std::ostringstream out10;
+        CHECK(!Prompt::askYesNo(in10, out10, "? "));
+    }
+    std::cout << "  [23/23] Prompt 三种结局与非法输入重问测试完成\n";
 
     if (g_failures == 0) {
         std::cout << "\n结果：全部通过 ✅\n";

@@ -8,6 +8,7 @@
 #include "GameSettings.h"
 #include "ScoreManager.h"
 #include "ReplayManager.h"
+#include "Prompt.h"
 #include "SafeFileName.h"
 #include "RoundLoop.h"
 #include "TableView.h"
@@ -631,6 +632,59 @@ int main() {
         CHECK(rm.displayName(files[0]).find("张三") != std::string::npos);
     }
     std::cout << "  [22/22] SafeFileName 编码唯一性与回放文件名可读性测试完成\n";
+
+    // 23) Prompt：三种结局可区分、非法输入重问
+    {
+        std::istringstream in1("2\n");
+        std::ostringstream out1;
+        Answer a1 = Prompt::askInt(in1, out1, "", 1, 3);
+        CHECK(a1.hasValue() && a1.first == 2);
+
+        std::istringstream in2("P\n");
+        std::ostringstream out2;
+        Answer a2 = Prompt::askInt(in2, out2, "", 1, 3);
+        CHECK(a2.outcome == Answer::PAUSE && !a2.hasValue());
+
+        std::istringstream in3("");            // 输入结束
+        std::ostringstream out3;
+        Answer a3 = Prompt::askInt(in3, out3, "", 1, 3);
+        CHECK(a3.outcome == Answer::END);      // 旧实现把它当成暂停
+
+        std::istringstream in4("abc\n9\n3\n"); // 非法 → 越界 → 合法
+        std::ostringstream out4;
+        Answer a4 = Prompt::askInt(in4, out4, "", 1, 3);
+        CHECK(a4.hasValue() && a4.first == 3);
+        CHECK(out4.str().find("[提示]") != std::string::npos);
+
+        std::istringstream in5("2 4\n");
+        std::ostringstream out5;
+        Answer a5 = Prompt::askPair(in5, out5, "", 7, "retry: ");
+        CHECK(a5.hasValue() && a5.first == 2 && a5.second == 4);
+
+        std::istringstream in6("2 9\n1 1\n");  // 行号越界 → 重问
+        std::ostringstream out6;
+        Answer a6 = Prompt::askPair(in6, out6, "", 7, "retry: ");
+        CHECK(a6.hasValue() && a6.first == 1 && a6.second == 1);
+        CHECK(out6.str().find("retry") != std::string::npos);
+
+        std::istringstream in7("\n");          // 回车继续
+        std::ostringstream out7;
+        Answer a7 = Prompt::waitEnter(in7, out7, "go: ");
+        CHECK(a7.hasValue() && a7.first == 0);
+
+        std::istringstream in8("");            // 输入结束不再冒充"继续"
+        std::ostringstream out8;
+        Answer a8 = Prompt::waitEnter(in8, out8, "go: ");
+        CHECK(a8.outcome == Answer::END);
+
+        std::istringstream in9("Y\n");
+        std::ostringstream out9;
+        CHECK(Prompt::askYesNo(in9, out9, "? "));
+        std::istringstream in10("n\n");
+        std::ostringstream out10;
+        CHECK(!Prompt::askYesNo(in10, out10, "? "));
+    }
+    std::cout << "  [23/23] Prompt 三种结局与非法输入重问测试完成\n";
 
     if (g_failures == 0) {
         std::cout << "\n结果：全部通过 ✅\n";

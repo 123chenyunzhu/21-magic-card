@@ -2,6 +2,7 @@
 
 #include "CardCodec.h"
 #include "ConsoleUtil.h"
+#include "Prompt.h"
 #include "SafeFileName.h"
 #include "TableView.h"
 
@@ -203,11 +204,16 @@ void ReplayManager::playback(const ReplayRecord& rec, std::istream& in,
               << "　牌堆: " << rec.deckSize << " 张\n";
     for (size_t i = 0; i < rec.steps.size(); ++i) {
         printStep(std::cout, rec.steps[i], rec.showFaces, useColor);
-        std::cout << "  [按回车继续] ";
         if (animate) ConsoleUtil::sleepMs(200);
-        std::string dummy;
-        std::getline(in, dummy);
+        Prompt::waitEnter(in, std::cout, "  [按回车继续] ");   // 回放不响应暂停
     }
+
+    if (rec.steps.empty()) {
+        std::cout << "\n  [提示] 该回放没有记录任何轮次。\n";
+        std::cout << "========== 回放结束 ==========\n";
+        return;
+    }
+
     std::cout << "\n  ---- 揭晓 ----\n";
     const ReplayStep& last = rec.steps.back();
     std::ostringstream reveal;

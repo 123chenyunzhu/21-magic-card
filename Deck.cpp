@@ -32,9 +32,9 @@ void shuffleVector(std::vector<int>& ids) {
 
 }  // namespace
 
-Deck::Deck() : cards_(NULL), capacity_(0), count_(0), lastChoice_(0) {}
+Deck::Deck() : cards_(NULL), capacity_(0), count_(0), lastAnswer_(Answer()) {}
 
-Deck::Deck(int capacity) : cards_(NULL), capacity_(0), count_(0), lastChoice_(0) {
+Deck::Deck(int capacity) : cards_(NULL), capacity_(0), count_(0), lastAnswer_(Answer()) {
     if (capacity > 0) {
         cards_ = new Card*[capacity];   // 可能抛 std::bad_alloc
         capacity_ = capacity;
@@ -42,14 +42,14 @@ Deck::Deck(int capacity) : cards_(NULL), capacity_(0), count_(0), lastChoice_(0)
 }
 
 Deck::Deck(const Deck& other)
-    : cards_(NULL), capacity_(0), count_(0), lastChoice_(other.lastChoice_) {
+    : cards_(NULL), capacity_(0), count_(0), lastAnswer_(other.lastAnswer_) {
     copyFrom(other);
 }
 
 Deck& Deck::operator=(const Deck& other) {
     if (this != &other) {
         release();
-        lastChoice_ = other.lastChoice_;
+        lastAnswer_ = other.lastAnswer_;
         copyFrom(other);
     }
     return *this;
@@ -247,23 +247,8 @@ std::ostream& operator<<(std::ostream& os, const Deck& deck) {
 }
 
 std::istream& operator>>(std::istream& is, Deck& deck) {
-    // 逐次读取一个记号：1/2/3 为合法列号，P 表示暂停（lastChoice_=0），
-    // 其余输入循环提示，直到读到合法值或输入流结束。
-    std::string token;
-    while (true) {
-        if (!(is >> token)) {
-            is.clear();
-            deck.lastChoice_ = 0;      // 输入结束按暂停处理，避免死循环
-            return is;
-        }
-        if (token == "P" || token == "p") {
-            deck.lastChoice_ = 0;
-            return is;
-        }
-        if (token.size() == 1 && token[0] >= '1' && token[0] <= '3') {
-            deck.lastChoice_ = token[0] - '0';
-            return is;
-        }
-        std::cout << "  [提示] 只能输入 1、2、3，或输入 P 暂停，请重新输入: ";
-    }
+    // 课程要求的 >> 重载保留为 adapter：真正"读一行 → 三种结局"的规则在 Prompt，
+    // 这里只把答案挂到牌堆上，供 lastChoice() / lastAnswer() 取用。
+    deck.lastAnswer_ = Prompt::askInt(is, std::cout, "", 1, 3);
+    return is;
 }

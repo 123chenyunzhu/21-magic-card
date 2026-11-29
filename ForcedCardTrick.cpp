@@ -7,42 +7,10 @@
 #include "ConsoleUtil.h"
 #include "Deck.h"
 #include "GameSettings.h"
+#include "Prompt.h"
 #include "RoundLoop.h"
 
 namespace {
-
-// 读"列号 行号"；输入 P 或读流结束返回 false（暂停）
-bool readCardChoice(const Deck columns[3], std::istream& in, std::ostream& out,
-                    int* col, int* row) {
-    const int rows = columns[0].size();
-    while (true) {
-        std::string line;
-        if (!std::getline(in, line)) return false;
-        line = ConsoleUtil::trimLine(line);
-        if (line == "P" || line == "p") return false;
-        std::istringstream iss(line);
-        int c = 0, r = 0;
-        std::string extra;
-        if ((iss >> c >> r) && !(iss >> extra) &&
-            c >= 1 && c <= 3 && r >= 1 && r <= rows) {
-            *col = c - 1;
-            *row = r - 1;
-            return true;
-        }
-        out << "  [提示] 请输入“列号 行号”（如 2 4；列 1~3，行 1~"
-            << rows << "），或 P 暂停: ";
-    }
-}
-
-// 回车继续 / P 暂停；返回 false 表示暂停
-bool waitOrPause(std::istream& in, std::ostream& out) {
-    out << "  回车继续，P 暂停: ";
-    std::string line;
-    if (!std::getline(in, line)) return false;
-    line = ConsoleUtil::trimLine(line);
-    if (line == "P" || line == "p") return false;
-    return true;
-}
 
 int findColumn(const Deck columns[3], int cardNumber) {
     for (int c = 0; c < 3; ++c) {
@@ -62,18 +30,24 @@ public:
                                MagicContext& ctx) {
         (void)round;
         if (ctx.forcedNumber == 0) {
-            out_ << "\n  请点一张牌（列号 行号，如 2 4），P 暂停: ";
-            int col = 0, row = 0;
-            if (!readCardChoice(columns, in_, out_, &col, &row)) {
-                return ColumnChoice::pause();
-            }
+            const int rows = columns[0].size();
+            std::ostringstream hint;
+            hint << "  [提示] 请输入“列号 行号”（如 2 4；列 1~3，行 1~"
+                 << rows << "），或 P 暂停: ";
+            Answer answer = Prompt::askPair(
+                in_, out_, "\n  请点一张牌（列号 行号，如 2 4），P 暂停: ",
+                rows, hint.str());
+            if (!answer.hasValue()) return ColumnChoice::pause();
+            const int col = answer.first - 1;
+            const int row = answer.second - 1;
             ctx.forcedNumber = columns[col].at(row).number();
             out_ << "  [锁定] 你点中的牌是第 " << ctx.forcedNumber << " 号牌。\n";
             return ColumnChoice::pick(col);
         }
 
         // 第 2/3 轮由程序自动定位，但仍留暂停入口（P 暂停 / 回车继续）
-        if (!waitOrPause(in_, out_)) return ColumnChoice::pause();
+        Answer ready = Prompt::waitEnter(in_, out_, "  回车继续，P 暂停: ");
+        if (ready.stopped()) return ColumnChoice::pause();
         int selected = findColumn(columns, ctx.forcedNumber);
         if (selected < 0) {
             out_ << "  [异常] 目标牌不在牌堆中，本次迫牌中止。\n";
@@ -143,11 +117,8 @@ void ForcedCardTrick::play(MagicContext& ctx) {
     std::cout << "\n==================================================\n  ";
     ConsoleUtil::printHighlight(reveal.str(), ctx.useColor);
     std::cout << "\n==================================================\n";
-    std::cout << "  这是你点中的那张牌吗？(y/n): ";
-    std::string answer;
-    std::getline(std::cin, answer);
-    answer = ConsoleUtil::trimLine(answer);
-    ctx.guessedRight = (answer == "y" || answer == "Y");
+    ctx.guessedRight = Prompt::askYesNo(std::cin, std::cout,
+                                        "  这是你点中的那张牌吗？(y/n): ");
     if (ctx.guessedRight) {
         ConsoleUtil::soundSuccess(ctx.sound);
         std::cout << "  ✨ 迫牌成功！\n\n";

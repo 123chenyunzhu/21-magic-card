@@ -2,6 +2,7 @@
 #define DECK_H
 
 #include "Card.h"
+#include "Prompt.h"
 #include <iosfwd>
 
 // Deck：使用 Card** 动态数组管理一叠牌，自行实现深拷贝与释放。
@@ -10,7 +11,7 @@ private:
     Card** cards_;      // 动态指针数组，每个元素指向一个独立的 Card 对象
     int capacity_;      // 当前容量
     int count_;         // 当前牌数
-    int lastChoice_;    // >> 运算符读取到的列号（1/2/3）
+    Answer lastAnswer_; // >> 读到的答案：列号 / 暂停 / 输入结束
 
     void copyFrom(const Deck& other);  // 深拷贝（异常安全）
     void release();                    // 释放所有动态资源
@@ -23,7 +24,10 @@ public:
     ~Deck();
 
     int size() const { return count_; }
-    int lastChoice() const { return lastChoice_; }
+    // >> 的完整答案：调用方据此区分"选了第几列"与"暂停 / 输入结束"
+    Answer lastAnswer() const { return lastAnswer_; }
+    // 兼容接口：0 表示没拿到列号（暂停或输入结束），供课程要求的 >> 演示使用
+    int lastChoice() const { return lastAnswer_.hasValue() ? lastAnswer_.first : 0; }
 
     Card& at(int index);
     const Card& at(int index) const;
