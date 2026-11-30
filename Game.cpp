@@ -32,7 +32,7 @@ void printHeader() {
 Game::Game()
     : saveManager_("saves"), scoreManager_("ranking.txt"),
       replayManager_("replays"), trickType_(0), score_(0),
-      showFaces_(true), wantReplay_(false), bestSeconds_(0.0) {}
+      showFaces_(true), wantReplay_(false), bestSeconds_(-1.0) {}
 
 int Game::readInt(int minVal, int maxVal) {
     int value = 0;
@@ -145,7 +145,7 @@ void Game::settleScore(MagicContext& ctx, double elapsedSeconds) {
         scoreState_.score += gained;
         ++scoreState_.playCount;
         // 魔术师模式没有"猜中"概念，用最快用时作为横向比较指标
-        if (bestSeconds_ <= 0.0 || elapsedSeconds < bestSeconds_) {
+        if (bestSeconds_ < 0.0 || elapsedSeconds < bestSeconds_) {
             bestSeconds_ = elapsedSeconds;
         }
         std::cout << "\n  [魔术师模式] 用时 " << std::fixed
@@ -160,7 +160,10 @@ void Game::settleScore(MagicContext& ctx, double elapsedSeconds) {
     }
 
     score_ = scoreState_.score;
-    scoreManager_.addRecord(playerName_, score_, mode);
+    // 用时随成绩一起入库，排行榜与下次开局的"最快用时"才有据可查
+    scoreManager_.addRecord(playerName_, score_, mode,
+                            (ctx.gameMode == GameSettings::MODE_MAGICIAN)
+                                ? elapsedSeconds : 0.0);
     showScore();
 }
 
@@ -169,7 +172,7 @@ void Game::showScore() const {
     if (settings_.gameMode() == GameSettings::MODE_MAGICIAN) {
         // 魔术师模式不猜牌，correctCount 永远是 0，显示"猜中"是误导
         std::cout << "　本场完成 " << scoreState_.playCount << " 局";
-        if (bestSeconds_ > 0.0) {
+        if (bestSeconds_ >= 0.0) {
             std::cout << "　最快用时 " << std::fixed << std::setprecision(1)
                       << bestSeconds_ << " 秒";
         }
@@ -284,9 +287,11 @@ void Game::newGame() {    std::cout << "\n请输入玩家名称: ";
     settings_.setGameMode(readInt(1, 2) - 1);
 
     // 累计分口径：接着这个玩家在该模式下的历史累计继续加，而不是每局从 0 起
-    scoreState_.score = scoreManager_.bestScoreFor(
-        playerName_, (settings_.gameMode() == GameSettings::MODE_MAGICIAN)
-                         ? "magician" : "audience");
+    const std::string modeKey = (settings_.gameMode() == GameSettings::MODE_MAGICIAN)
+                                    ? "magician" : "audience";
+    scoreState_.score = scoreManager_.bestScoreFor(playerName_, modeKey);
+    // 最快用时同样跨会话保留，否则关一次程序"最快"就丢了
+    bestSeconds_ = scoreManager_.bestSecondsFor(playerName_, modeKey);
 
     std::cout << "发牌动画？(1=开 0=关): ";
     settings_.setAnimate(readInt(0, 1) == 1);
@@ -348,6 +353,9 @@ void Game::continueGame() {
         data.playerName, (data.gameMode == GameSettings::MODE_MAGICIAN)
                              ? "magician" : "audience");
     scoreState_.score = (data.score > recorded) ? data.score : recorded;
+    bestSeconds_ = scoreManager_.bestSecondsFor(
+        data.playerName, (data.gameMode == GameSettings::MODE_MAGICIAN)
+                             ? "magician" : "audience");
 
     // 与 newGame 共用同一份设置映射，只有存档独有的三项在这里补
     MagicContext ctx = assembleContext();

@@ -54,23 +54,33 @@ int ScoreManager::scoreForSeconds(double seconds) {
 }
 
 bool ScoreManager::addRecord(const std::string& name, int score,
-                             const std::string& mode) {
+                             const std::string& mode, double seconds) {
     try {
         std::vector<RankEntry> entries = loadRanking();
         const std::string nm = sanitizeRankName(name);
-        // 同一玩家、同一模式只保留最高分：否则多打几局就会用同名条目
-        // 把 TOP 10 挤满，"排行榜"名不副实
+        // 同一玩家、同一模式只保留一条：分数取高、用时取低
         bool merged = false;
+        // 用时只对魔术师模式有意义；观众模式传进来的值一律忽略
+        const bool withTime = (mode == "magician") && (seconds >= 0.0);
         for (size_t i = 0; i < entries.size(); ++i) {
             if (entries[i].name == nm && entries[i].mode == mode) {
                 if (score > entries[i].score) entries[i].score = score;
+                if (withTime &&
+                    (entries[i].bestSeconds < 0.0 ||
+                     seconds < entries[i].bestSeconds)) {
+                    entries[i].bestSeconds = seconds;
+                }
                 merged = true;
                 break;
             }
         }
-        if (!merged) entries.push_back(RankEntry(nm, score, mode));
+        if (!merged) {
+            entries.push_back(RankEntry(nm, score, mode,
+                                        withTime ? seconds : -1.0));
+        }
         std::sort(entries.begin(), entries.end(), rankLess);
-        if (entries.size() > 10) entries.resize(10);
+        // 注意：文件里保留全部条目，只在显示时截前 10。
+        // 若在这里截断，被挤出前 10 的玩家会把累计分弄丢，下一局又从 0 起算。
 
         std::ofstream out(rankingFile_.c_str(), std::ios::trunc);
         if (!out) return false;
@@ -78,7 +88,13 @@ bool ScoreManager::addRecord(const std::string& name, int score,
         out << "RANKING_V1\n";
         for (size_t i = 0; i < entries.size(); ++i) {
             out << entries[i].name << "|" << entries[i].score << "|"
-                << entries[i].mode << "\n";
+                << entries[i].mode;
+            // 用时字段按需写出（只有魔术师且有记录才写），观众条目与旧数据保持三字段形态
+            if (entries[i].bestSeconds >= 0.0) {
+                out << "|" << std::fixed << std::setprecision(2)
+                    << entries[i].bestSeconds;
+            }
+            out << "\n";
         }
         out.close();
         return true;
@@ -103,7 +119,23 @@ int ScoreManager::bestScoreFor(const std::string& name,
     return best;
 }
 
-std::vector<RankEntry> ScoreManager::loadRanking() const {    std::vector<RankEntry> entries;
+double ScoreManager::bestSecondsFor(const std::string& name,
+                                    const std::string& mode) const {
+    const std::string nm = sanitizeRankName(name);
+    std::vector<RankEntry> entries = loadRanking();
+    double best = -1.0;
+    for (size_t i = 0; i < entries.size(); ++i) {
+        if (entries[i].name != nm || entries[i].mode != mode) continue;
+        if (entries[i].bestSeconds < 0.0) continue;
+        if (best < 0.0 || entries[i].bestSeconds < best) {
+            best = entries[i].bestSeconds;
+        }
+    }
+    return best;
+}
+
+std::vector<RankEntry> ScoreManager::loadRanking() const {
+    std::vector<RankEntry> entries;
     try {
         std::ifstream in(rankingFile_.c_str());
         if (!in) return entries;
@@ -116,18 +148,28 @@ std::vector<RankEntry> ScoreManager::loadRanking() const {    std::vector<RankEn
             if (line.empty()) continue;
             std::string name, mode;
             int score = 0;
+            double seconds = -1.0;
             size_t p1 = line.find('|');
             size_t p2 = (p1 == std::string::npos) ? std::string::npos
                                                   : line.find('|', p1 + 1);
             if (p1 == std::string::npos || p2 == std::string::npos) continue;
             name = line.substr(0, p1);
-            mode = line.substr(p2 + 1);
+            // 模式之后可能还有"|用时"（可选字段），旧数据没有也能读
+            size_t p3 = line.find('|', p2 + 1);
+            mode = (p3 == std::string::npos) ? line.substr(p2 + 1)
+                                             : line.substr(p2 + 1, p3 - p2 - 1);
             std::istringstream iss(line.substr(p1 + 1, p2 - p1 - 1));
             if (!(iss >> score)) continue;
-            entries.push_back(RankEntry(name, score, mode));
+            if (p3 != std::string::npos) {
+                std::istringstream ts(line.substr(p3 + 1));
+                if (!(ts >> seconds)) seconds = -1.0;
+                if (seconds < 0.0) seconds = -1.0;
+            } else {
+                seconds = -1.0;   // 旧数据没有该字段：无记录
+            }
+            entries.push_back(RankEntry(name, score, mode, seconds));
         }
         std::sort(entries.begin(), entries.end(), rankLess);
-        if (entries.size() > 10) entries.resize(10);
     } catch (const std::ios_base::failure&) {
         return std::vector<RankEntry>();
     } catch (const std::exception&) {
@@ -143,16 +185,26 @@ void ScoreManager::printRanking() const {
         std::cout << "  暂无记录。\n";
         return;
     }
-    std::cout << "  " << std::left << std::setw(6) << "名次"
-              << std::setw(20) << "玩家" << std::setw(10) << "累计分" << "模式\n";
-    std::cout << "  ------------------------------------------------\n";
+    std::cout << "  " << std::left << std::setw(8) << "名次"
+              << std::setw(20) << "玩家" << std::setw(10) << "累计分"
+              << std::setw(14) << "最快用时" << "模式\n";
+    std::cout << "  ----------------------------------------------------------\n";
     // 排序后第一条即历史最高分，单独标出
     std::cout << "  历史最高累计：" << entries[0].score << "（"
               << entries[0].name << "）\n\n";
-    for (size_t i = 0; i < entries.size(); ++i) {
-        std::cout << "  " << std::left << std::setw(6) << (i + 1)
+    const size_t shown = (entries.size() < 10) ? entries.size() : 10;
+    for (size_t i = 0; i < shown; ++i) {
+        std::ostringstream timeText;
+        if (entries[i].bestSeconds >= 0.0) {
+            timeText << std::fixed << std::setprecision(1)
+                     << entries[i].bestSeconds << " 秒";
+        } else {
+            timeText << "-";
+        }
+        std::cout << "  " << std::left << std::setw(8) << (i + 1)
                   << std::setw(20) << entries[i].name
                   << std::setw(10) << entries[i].score
+                  << std::setw(14) << timeText.str()
                   << (entries[i].mode == "magician" ? "魔术师" : "观众") << "\n";
     }
 }

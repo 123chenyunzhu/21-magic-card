@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <direct.h>
+#include <fstream>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -326,21 +327,20 @@ int main() {
     CHECK(ScoreManager::scoreForSeconds(120) == 10);
     std::cout << "  [14/14] 计分规则（观众连击 + 魔术师计时）测试完成\n";
 
-    // 15) 排行榜：写入、降序、前10截断、重启后读取一致性
+    // 15) 排行榜：写入、降序、持久化（文件保留全部，显示才截前 10）
     {
         const std::string file = "ranking_test.txt";
         std::remove(file.c_str());
         ScoreManager sm(file);
-        // 写入 12 条，验证只保留前 10
+        // 写入 12 条：文件里全部保留，否则被挤出前 10 的玩家会丢累计分
         for (int i = 0; i < 12; ++i) {
             std::ostringstream name;
             name << "P" << i;
             CHECK(sm.addRecord(name.str(), i * 5, "audience"));
         }
         std::vector<RankEntry> entries = sm.loadRanking();
-        CHECK(entries.size() == 10);
+        CHECK(entries.size() == 12);
         CHECK(entries[0].name == "P11" && entries[0].score == 55);  // 最高分
-        CHECK(entries[9].name == "P2" && entries[9].score == 10);   // 第10名
         // 降序校验
         for (size_t i = 1; i < entries.size(); ++i) {
             CHECK(entries[i - 1].score >= entries[i].score);
@@ -348,10 +348,10 @@ int main() {
         // 模拟重启：新建实例重新读取
         ScoreManager sm2(file);
         std::vector<RankEntry> again = sm2.loadRanking();
-        CHECK(again.size() == 10 && again[0].score == 55);
+        CHECK(again.size() == 12 && again[0].score == 55);
         std::remove(file.c_str());
     }
-    std::cout << "  [15/15] 排行榜排序/截断/持久化测试完成\n";
+    std::cout << "  [15/15] 排行榜排序/持久化测试完成\n";
 
     // 16) 录制回放：录制三轮 → 保存 → 加载 → 数据一致性 + 回放展示
     {
@@ -704,6 +704,58 @@ int main() {
         std::remove("test_rank2.txt");
     }
     std::cout << "  [24/24] 累计分续算与模式隔离测试完成\n";
+
+    // 25) 最快用时持久化 + 前 10 名截断不丢累计
+    {
+        std::remove("test_rank3.txt");
+        ScoreManager sm("test_rank3.txt");
+        CHECK(sm.bestSecondsFor("张三", "magician") == -1.0);  // 无记录
+        CHECK(sm.addRecord("张三", 42, "magician", 18.5));
+        CHECK(sm.bestSecondsFor("张三", "magician") == 18.5);  // 重启可读
+        CHECK(sm.addRecord("张三", 50, "magician", 25.0));     // 更慢：不覆盖最快
+        CHECK(sm.bestSecondsFor("张三", "magician") == 18.5);
+        CHECK(sm.bestScoreFor("张三", "magician") == 50);      // 分数仍然只增
+        CHECK(sm.addRecord("张三", 60, "magician", 12.0));     // 更快：更新
+        CHECK(sm.bestSecondsFor("张三", "magician") == 12.0);
+        CHECK(sm.bestSecondsFor("李四", "magician") == -1.0);  // 换人不继承
+        // 0 秒内完成是合法成绩，不能被当成"没有记录"
+        CHECK(sm.addRecord("脚本", 60, "magician", 0.0));
+        CHECK(sm.bestSecondsFor("脚本", "magician") == 0.0);
+        // 观众模式不记用时（保持三字段，旧数据形态）
+        CHECK(sm.addRecord("王五", 10, "audience", 3.0));
+        CHECK(sm.bestSecondsFor("王五", "audience") == -1.0);
+
+        // 旧格式（三字段）仍可读，用时视为未知
+        {
+            std::ofstream old("test_rank4.txt");
+            old << "RANKING_V1\n旧玩家|33|magician\n";
+            old.close();
+            ScoreManager legacy("test_rank4.txt");
+            CHECK(legacy.bestScoreFor("旧玩家", "magician") == 33);
+            CHECK(legacy.bestSecondsFor("旧玩家", "magician") == -1.0);
+            std::remove("test_rank4.txt");
+        }
+
+        // 超过 10 条时文件保留全部：被挤出显示的玩家下次仍能续算累计
+        for (int i = 1; i <= 12; ++i) {
+            std::ostringstream nm;
+            nm << "p" << i;
+            CHECK(sm.addRecord(nm.str(), i, "audience"));
+        }
+        CHECK(sm.loadRanking().size() == 15);          // 全部入库，不截断
+        CHECK(sm.bestScoreFor("p1", "audience") == 1); // 分数最低也不丢
+        CHECK(sm.bestScoreFor("p12", "audience") == 12);
+        std::ostringstream rank;
+        {
+            std::streambuf* oldBuf = std::cout.rdbuf(rank.rdbuf());
+            sm.printRanking();
+            std::cout.rdbuf(oldBuf);
+        }
+        CHECK(rank.str().find("p6") != std::string::npos);    // 第 10 名还在
+        CHECK(rank.str().find("p5") == std::string::npos);    // 第 11 名起不显示
+        std::remove("test_rank3.txt");
+    }
+    std::cout << "  [25/25] 最快用时持久化与前十截断测试完成\n";
 
     if (g_failures == 0) {
         std::cout << "\n结果：全部通过 ✅\n";

@@ -50,7 +50,7 @@
 | 多态设计 | `MagicTrick` 抽象基类 + `ClassicTrick` / `ForcedCardTrick` 派生类，基类指针调度 |
 | 参数设置 | 15/21/27 张牌规模选择，数字牌/扑克牌两种牌面，隐藏牌面模式，动画/颜色/音效开关 |
 | 计分系统 | 口径为**累计分**：观众模式（+10/-5，连续猜中统计）、魔术师模式（按用时计分），同一玩家同一模式的分数跨局、跨会话续算 |
-| 排行榜 | 按累计分保存姓名与分数，自动排序，显示前 10 名，持久化，顶部标出历史最高累计 |
+| 排行榜 | 按累计分保存姓名与分数，自动排序，屏幕显示前 10 名，持久化，顶部标出历史最高累计；文件保留全部条目（否则被挤出前 10 的玩家会丢累计）；魔术师条目另存最快用时并跨会话保留 |
 | 控制台美化 | 花色颜色、发牌逐张动画、揭晓提示、`PlaySound` 播放的 WAV 音效（首次运行自动合成 `sounds/`） |
 | 异常处理 | `bad_alloc`、`ios_base::failure`、非法输入、损坏存档友好提示 |
 | 拓展功能 | 魔术过程录制与回放 |
@@ -79,7 +79,7 @@
 | `CardCodec` | 牌的文本编解码：`.sav` 与 `.rpl` 共用一套语法与校验，只差分隔符 |
 | `SafeFileName` | 玩家名 ↔ 文件名的唯一实现：按字节百分号编码，中文名不会互相覆盖 |
 | `GameSettings` | 参数设置：牌堆规模合法性、目标位纯函数 |
-| `ScoreManager` | 计分规则与排行榜持久化；`bestScoreFor` 提供"该玩家该模式的历史累计分"，供开局续算 |
+| `ScoreManager` | 计分规则与排行榜持久化；`bestScoreFor` / `bestSecondsFor` 提供"该玩家该模式的历史累计分 / 最快用时"，供开局续算 |
 | `ConsoleUtil` | 控制台美化：花色颜色、动画、延时、高亮、音效 |
 | `TableView` | 三列牌面渲染：魔术进行中与回放共用，支持隐藏牌面/着色/动画 |
 | `RoundLoop` | 三轮回合骨架：发牌 → 显示 → 取列 → 收牌 → 录音 → 音效 → 提示 |
@@ -192,7 +192,7 @@ p* = m + floor(p* / 3)
 
 ## 7. 测试结果
 
-自动化测试程序 `test_algorithm.exe` 共 **24 组测试全部通过**：
+自动化测试程序 `test_algorithm.exe` 共 **25 组测试全部通过**：
 
 | 编号 | 测试内容 |
 |---|---|
@@ -210,7 +210,7 @@ p* = m + floor(p* / 3)
 | 12 | GameSettings 合法性检查与目标位纯函数 |
 | 13 | 15/21/27 规模泛化（全目标 + 迫牌全牌面） |
 | 14 | 计分规则（观众连击 + 魔术师计时） |
-| 15 | 排行榜排序/截断/持久化 |
+| 15 | 排行榜排序/持久化：文件保留全部条目，屏幕只列前 10 |
 | 16 | 录制回放持久化与数据一致性 |
 | 17 | `RoundLoop` 三轮骨架：注入式选列策略、输出流可替换、与独立模拟逐位一致 |
 | 18 | `TableView` 隐藏牌面模式；`RoundLoop` 中途暂停时停在第 2 轮且牌堆未被改动 |
@@ -220,6 +220,7 @@ p* = m + floor(p* / 3)
 | 22 | `SafeFileName` 中文名编码唯一且可还原，回放列表显示可读名字 |
 | 23 | `Prompt` 三种结局可区分（值 / P / 输入结束），非法与越界输入重问 |
 | 24 | 累计分续算：`bestScoreFor` 取同玩家同模式历史最大分，模式互不影响，新玩家从 0 起 |
+| 25 | 最快用时持久化（只增快不覆盖、0 秒合法、旧三字段数据可读）；排行榜文件不截断，屏幕才截前 10 |
 
 ### 7.1 与任务书"第四部分：测试说明"逐条对应
 
@@ -232,7 +233,7 @@ p* = m + floor(p* / 3)
 | 多玩家存档 | 测试 10、19（按玩家名分档、百分号编码，中文名不会互相覆盖） |
 | 暂停与恢复 | 端到端暂停菜单：R 恢复、V 查看当前牌堆、S 存档；旧档缺目标牌时回退第 1 轮 |
 | 运算符重载 | 测试 4、8（`<<` `>>` `+` `*` `+=` `==`） |
-| 排行榜 | 测试 15、20、24（排序、截断前 10、重启可读、历史最高累计、同名取最高、跨局续算） |
+| 排行榜 | 测试 15、20、24、25（排序、屏幕前 10、重启可读、历史最高累计、同名取最高、跨局续算、文件不丢条目、用时持久化） |
 | 异常处理 | 代码路径：`bad_alloc`、`ios_base::failure`、损坏存档与非法规模的友好提示 |
 
 ### 7.2 端到端冒烟测试覆盖
@@ -240,6 +241,8 @@ p* = m + floor(p* / 3)
 - 观众模式猜中 +10、魔术师模式计时计分
 - 排行榜降序显示、重启可读、顶部显示历史最高累计
 - 累计分跨会话续算：同一玩家同一模式连跑两局，`ranking.txt` 从 `|10|` 变为 `|20|`，第二局开局即显示"累计积分 20"
+- 最快用时跨会话：魔术师模式连跑两局，`ranking.txt` 条目带 `|用时` 字段，第二局开局即显示历史最快用时，排行榜"最快用时"列可读
+- 排行榜文件超过 10 条时，被挤出屏幕前 10 的玩家下局仍能续算累计分（测试 25 锁定）
 - 存档保存与读档继续（经典/迫牌均验证）
 - 迫牌中途按 P 暂停并保存 → 从第 3 轮恢复 → 揭晓牌与第一轮锁定的牌一致
 - 暂停菜单按 V 查看当前牌堆、按 R 恢复后继续当前轮
@@ -261,6 +264,7 @@ p* = m + floor(p* / 3)
 | 玩家名 → 文件名两套（存档、回放），中文名都退化成下划线 | `SafeFileName` 一处百分号编码，两个调用方共用 |
 | "暂停"被编码成 `0` / `false` / `-1` 三种返回值，输入结束被当成暂停 | `Answer` 三结局 + `Prompt` 唯一入口；`Deck::operator>>` 退化为 adapter |
 | "读回历史累计"要在新建局、读档两处各解析一遍排行榜文件 | `ScoreManager::bestScoreFor(name, mode)` 一个接口，两处调用方共用；排行榜文本格式留在 `ScoreManager` 内部 |
+| 排行榜"用时"字段要读写、要区分"0 秒"与"没有记录" | `bestSecondsFor(name, mode)` 返回负值表示无记录；写文件时只在魔术师且有记录时追加第 4 字段，旧三字段数据照样能读 |
 | 每处提问各写一遍"读一行、去空白、认 P" | 五处调用点共用 `Prompt`，删掉 3 份本地助手 |
 
 重构前后磁盘格式逐字节不变：测试 10（存档往返）、16（回放往返）未改一行断言仍全部通过。
@@ -278,6 +282,9 @@ p* = m + floor(p* / 3)
 | 缺"魔术开始"提示动画 | 任务书要求开始 / 整理 / 揭晓三种动画，实际只有后两种 | `RoundLoop::run` 首轮在真实控制台播放 `[魔术开始]` 提示 |
 | "累计分"名不副实 | 每局开局 `scoreState_` 归零，跨会话累计被打回 0，再被"同名取最高"挡住，同一玩家后续会话几乎不可能刷新 | 开局按 `bestScoreFor(name, mode)` 读回历史累计作为起点；读档取"存档分 / 历史累计"较大者（测试 24 锁定） |
 | 统计文案与口径不符 | 分数已改为累计，旁边仍写"累计猜中 x/y"，而计数其实是本场的 | 改为"本场猜中 / 本场最高连续 / 本场完成局数"，累计只用于分数 |
+| 排行榜文件被截成 10 条 | `loadRanking` / `addRecord` 都 `resize(10)`，被挤出前 10 的玩家累计分和最快用时直接丢失，下局从 0 起 | 文件保留全部条目，只在 `printRanking` 里截前 10（测试 15、25 锁定） |
+| 最快用时只在内存里 | 关掉程序"最快用时"就没了，下次开局又从头算 | 排行榜魔术师条目追加第 4 字段（用时），开局用 `bestSecondsFor` 续上；旧三字段数据视为无记录（测试 25 锁定） |
+| "0 秒"与"没有记录"分不开 | 用时用 0 当哨兵，脚本极限跑法 0 秒的结果会被当成没记录 | 内部改用负值表示无记录，外部只在有时用时才写字段（测试 25 锁定） |
 
 ---
 
@@ -2058,7 +2065,7 @@ int GameSettings::targetIndexFor(int n) {
 }
 ```
 
-#### ScoreManager.h（54 行）
+#### ScoreManager.h（63 行）
 
 ```cpp
 #ifndef SCOREMANAGER_H
@@ -2079,15 +2086,18 @@ struct ScoreState {
         : score(0), streak(0), bestStreak(0), correctCount(0), playCount(0) {}
 };
 
-// 排行榜条目
+// 排行榜条目：一个玩家在一个模式下的历史最佳（累计分只增不减，
+// 魔术师模式另记最快用时；观众模式该字段为 0）
 struct RankEntry {
     std::string name;
     int score;
-    std::string mode;   // "audience" / "magician"
+    std::string mode;    // "audience" / "magician"
+    double bestSeconds;  // 最快用时（秒）；负值表示没有记录
 
-    RankEntry() : score(0) {}
-    RankEntry(const std::string& n, int s, const std::string& m)
-        : name(n), score(s), mode(m) {}
+    RankEntry() : score(0), bestSeconds(-1.0) {}
+    RankEntry(const std::string& n, int s, const std::string& m,
+              double sec = -1.0)
+        : name(n), score(s), mode(m), bestSeconds(sec) {}
 };
 
 // 计分与排行榜管理
@@ -2105,19 +2115,25 @@ public:
     static int scoreForSeconds(double seconds);
 
     // —— 排行榜持久化 ——
-    // 口径是"累计分"：同一玩家同一模式只保留一条，分数只增不减
-    bool addRecord(const std::string& name, int score, const std::string& mode);
-    std::vector<RankEntry> loadRanking() const;   // 已按分数降序，最多 10 条
-    void printRanking() const;                    // 控制台输出前 10 名
+    // 口径是"累计分"：同一玩家同一模式只保留一条，分数只增不减；
+    // seconds 仅在魔术师模式使用，记录最快用时（0 表示本次不提供）
+    bool addRecord(const std::string& name, int score, const std::string& mode,
+                   double seconds = 0.0);
+    std::vector<RankEntry> loadRanking() const;   // 全部记录，已按分数降序
+    void printRanking() const;                    // 控制台只显示前 10 名
 
     // 该玩家在该模式下的历史累计分（没有记录返回 0），用于跨局、跨会话续算
     int bestScoreFor(const std::string& name, const std::string& mode) const;
+
+    // 该玩家在该模式下的历史最快用时（秒，没有记录返回 -1）。
+    // 只对魔术师模式有意义：用时能区分"0 秒内完成"和"没有记录"，所以用负值表示后者。
+    double bestSecondsFor(const std::string& name, const std::string& mode) const;
 };
 
 #endif // SCOREMANAGER_H
 ```
 
-#### ScoreManager.cpp（158 行）
+#### ScoreManager.cpp（210 行）
 
 ```cpp
 #include "ScoreManager.h"
@@ -2176,23 +2192,33 @@ int ScoreManager::scoreForSeconds(double seconds) {
 }
 
 bool ScoreManager::addRecord(const std::string& name, int score,
-                             const std::string& mode) {
+                             const std::string& mode, double seconds) {
     try {
         std::vector<RankEntry> entries = loadRanking();
         const std::string nm = sanitizeRankName(name);
-        // 同一玩家、同一模式只保留最高分：否则多打几局就会用同名条目
-        // 把 TOP 10 挤满，"排行榜"名不副实
+        // 同一玩家、同一模式只保留一条：分数取高、用时取低
         bool merged = false;
+        // 用时只对魔术师模式有意义；观众模式传进来的值一律忽略
+        const bool withTime = (mode == "magician") && (seconds >= 0.0);
         for (size_t i = 0; i < entries.size(); ++i) {
             if (entries[i].name == nm && entries[i].mode == mode) {
                 if (score > entries[i].score) entries[i].score = score;
+                if (withTime &&
+                    (entries[i].bestSeconds < 0.0 ||
+                     seconds < entries[i].bestSeconds)) {
+                    entries[i].bestSeconds = seconds;
+                }
                 merged = true;
                 break;
             }
         }
-        if (!merged) entries.push_back(RankEntry(nm, score, mode));
+        if (!merged) {
+            entries.push_back(RankEntry(nm, score, mode,
+                                        withTime ? seconds : -1.0));
+        }
         std::sort(entries.begin(), entries.end(), rankLess);
-        if (entries.size() > 10) entries.resize(10);
+        // 注意：文件里保留全部条目，只在显示时截前 10。
+        // 若在这里截断，被挤出前 10 的玩家会把累计分弄丢，下一局又从 0 起算。
 
         std::ofstream out(rankingFile_.c_str(), std::ios::trunc);
         if (!out) return false;
@@ -2200,7 +2226,13 @@ bool ScoreManager::addRecord(const std::string& name, int score,
         out << "RANKING_V1\n";
         for (size_t i = 0; i < entries.size(); ++i) {
             out << entries[i].name << "|" << entries[i].score << "|"
-                << entries[i].mode << "\n";
+                << entries[i].mode;
+            // 用时字段按需写出（只有魔术师且有记录才写），观众条目与旧数据保持三字段形态
+            if (entries[i].bestSeconds >= 0.0) {
+                out << "|" << std::fixed << std::setprecision(2)
+                    << entries[i].bestSeconds;
+            }
+            out << "\n";
         }
         out.close();
         return true;
@@ -2225,7 +2257,23 @@ int ScoreManager::bestScoreFor(const std::string& name,
     return best;
 }
 
-std::vector<RankEntry> ScoreManager::loadRanking() const {    std::vector<RankEntry> entries;
+double ScoreManager::bestSecondsFor(const std::string& name,
+                                    const std::string& mode) const {
+    const std::string nm = sanitizeRankName(name);
+    std::vector<RankEntry> entries = loadRanking();
+    double best = -1.0;
+    for (size_t i = 0; i < entries.size(); ++i) {
+        if (entries[i].name != nm || entries[i].mode != mode) continue;
+        if (entries[i].bestSeconds < 0.0) continue;
+        if (best < 0.0 || entries[i].bestSeconds < best) {
+            best = entries[i].bestSeconds;
+        }
+    }
+    return best;
+}
+
+std::vector<RankEntry> ScoreManager::loadRanking() const {
+    std::vector<RankEntry> entries;
     try {
         std::ifstream in(rankingFile_.c_str());
         if (!in) return entries;
@@ -2238,18 +2286,28 @@ std::vector<RankEntry> ScoreManager::loadRanking() const {    std::vector<RankEn
             if (line.empty()) continue;
             std::string name, mode;
             int score = 0;
+            double seconds = -1.0;
             size_t p1 = line.find('|');
             size_t p2 = (p1 == std::string::npos) ? std::string::npos
                                                   : line.find('|', p1 + 1);
             if (p1 == std::string::npos || p2 == std::string::npos) continue;
             name = line.substr(0, p1);
-            mode = line.substr(p2 + 1);
+            // 模式之后可能还有"|用时"（可选字段），旧数据没有也能读
+            size_t p3 = line.find('|', p2 + 1);
+            mode = (p3 == std::string::npos) ? line.substr(p2 + 1)
+                                             : line.substr(p2 + 1, p3 - p2 - 1);
             std::istringstream iss(line.substr(p1 + 1, p2 - p1 - 1));
             if (!(iss >> score)) continue;
-            entries.push_back(RankEntry(name, score, mode));
+            if (p3 != std::string::npos) {
+                std::istringstream ts(line.substr(p3 + 1));
+                if (!(ts >> seconds)) seconds = -1.0;
+                if (seconds < 0.0) seconds = -1.0;
+            } else {
+                seconds = -1.0;   // 旧数据没有该字段：无记录
+            }
+            entries.push_back(RankEntry(name, score, mode, seconds));
         }
         std::sort(entries.begin(), entries.end(), rankLess);
-        if (entries.size() > 10) entries.resize(10);
     } catch (const std::ios_base::failure&) {
         return std::vector<RankEntry>();
     } catch (const std::exception&) {
@@ -2265,16 +2323,26 @@ void ScoreManager::printRanking() const {
         std::cout << "  暂无记录。\n";
         return;
     }
-    std::cout << "  " << std::left << std::setw(6) << "名次"
-              << std::setw(20) << "玩家" << std::setw(10) << "累计分" << "模式\n";
-    std::cout << "  ------------------------------------------------\n";
+    std::cout << "  " << std::left << std::setw(8) << "名次"
+              << std::setw(20) << "玩家" << std::setw(10) << "累计分"
+              << std::setw(14) << "最快用时" << "模式\n";
+    std::cout << "  ----------------------------------------------------------\n";
     // 排序后第一条即历史最高分，单独标出
     std::cout << "  历史最高累计：" << entries[0].score << "（"
               << entries[0].name << "）\n\n";
-    for (size_t i = 0; i < entries.size(); ++i) {
-        std::cout << "  " << std::left << std::setw(6) << (i + 1)
+    const size_t shown = (entries.size() < 10) ? entries.size() : 10;
+    for (size_t i = 0; i < shown; ++i) {
+        std::ostringstream timeText;
+        if (entries[i].bestSeconds >= 0.0) {
+            timeText << std::fixed << std::setprecision(1)
+                     << entries[i].bestSeconds << " 秒";
+        } else {
+            timeText << "-";
+        }
+        std::cout << "  " << std::left << std::setw(8) << (i + 1)
                   << std::setw(20) << entries[i].name
                   << std::setw(10) << entries[i].score
+                  << std::setw(14) << timeText.str()
                   << (entries[i].mode == "magician" ? "魔术师" : "观众") << "\n";
     }
 }
@@ -2887,7 +2955,7 @@ private:
     bool showFaces_;
     bool wantReplay_;             // 本局是否录制回放
     ScoreState scoreState_;       // 当前计分状态
-    double bestSeconds_;          // 魔术师模式最快用时（0 表示还没有记录）
+    double bestSeconds_;          // 魔术师模式最快用时（负值表示还没有记录）
 
     int readInt(int minVal, int maxVal);
     std::string readLine();
@@ -2915,7 +2983,7 @@ public:
 #endif // GAME_H
 ```
 
-#### Game.cpp（421 行）
+#### Game.cpp（429 行）
 
 ```cpp
 #include "Game.h"
@@ -2952,7 +3020,7 @@ void printHeader() {
 Game::Game()
     : saveManager_("saves"), scoreManager_("ranking.txt"),
       replayManager_("replays"), trickType_(0), score_(0),
-      showFaces_(true), wantReplay_(false), bestSeconds_(0.0) {}
+      showFaces_(true), wantReplay_(false), bestSeconds_(-1.0) {}
 
 int Game::readInt(int minVal, int maxVal) {
     int value = 0;
@@ -3065,7 +3133,7 @@ void Game::settleScore(MagicContext& ctx, double elapsedSeconds) {
         scoreState_.score += gained;
         ++scoreState_.playCount;
         // 魔术师模式没有"猜中"概念，用最快用时作为横向比较指标
-        if (bestSeconds_ <= 0.0 || elapsedSeconds < bestSeconds_) {
+        if (bestSeconds_ < 0.0 || elapsedSeconds < bestSeconds_) {
             bestSeconds_ = elapsedSeconds;
         }
         std::cout << "\n  [魔术师模式] 用时 " << std::fixed
@@ -3080,7 +3148,10 @@ void Game::settleScore(MagicContext& ctx, double elapsedSeconds) {
     }
 
     score_ = scoreState_.score;
-    scoreManager_.addRecord(playerName_, score_, mode);
+    // 用时随成绩一起入库，排行榜与下次开局的"最快用时"才有据可查
+    scoreManager_.addRecord(playerName_, score_, mode,
+                            (ctx.gameMode == GameSettings::MODE_MAGICIAN)
+                                ? elapsedSeconds : 0.0);
     showScore();
 }
 
@@ -3089,7 +3160,7 @@ void Game::showScore() const {
     if (settings_.gameMode() == GameSettings::MODE_MAGICIAN) {
         // 魔术师模式不猜牌，correctCount 永远是 0，显示"猜中"是误导
         std::cout << "　本场完成 " << scoreState_.playCount << " 局";
-        if (bestSeconds_ > 0.0) {
+        if (bestSeconds_ >= 0.0) {
             std::cout << "　最快用时 " << std::fixed << std::setprecision(1)
                       << bestSeconds_ << " 秒";
         }
@@ -3204,9 +3275,11 @@ void Game::newGame() {    std::cout << "\n请输入玩家名称: ";
     settings_.setGameMode(readInt(1, 2) - 1);
 
     // 累计分口径：接着这个玩家在该模式下的历史累计继续加，而不是每局从 0 起
-    scoreState_.score = scoreManager_.bestScoreFor(
-        playerName_, (settings_.gameMode() == GameSettings::MODE_MAGICIAN)
-                         ? "magician" : "audience");
+    const std::string modeKey = (settings_.gameMode() == GameSettings::MODE_MAGICIAN)
+                                    ? "magician" : "audience";
+    scoreState_.score = scoreManager_.bestScoreFor(playerName_, modeKey);
+    // 最快用时同样跨会话保留，否则关一次程序"最快"就丢了
+    bestSeconds_ = scoreManager_.bestSecondsFor(playerName_, modeKey);
 
     std::cout << "发牌动画？(1=开 0=关): ";
     settings_.setAnimate(readInt(0, 1) == 1);
@@ -3268,6 +3341,9 @@ void Game::continueGame() {
         data.playerName, (data.gameMode == GameSettings::MODE_MAGICIAN)
                              ? "magician" : "audience");
     scoreState_.score = (data.score > recorded) ? data.score : recorded;
+    bestSeconds_ = scoreManager_.bestSecondsFor(
+        data.playerName, (data.gameMode == GameSettings::MODE_MAGICIAN)
+                             ? "magician" : "audience");
 
     // 与 newGame 共用同一份设置映射，只有存档独有的三项在这里补
     MagicContext ctx = assembleContext();
@@ -3365,7 +3441,7 @@ int main() {
 
 ### A.5 自动化测试（test_algorithm.cpp）
 
-#### test_algorithm.cpp（714 行）
+#### test_algorithm.cpp（766 行）
 
 ```cpp
 // 阶段一/二/三自动化测试：三轮算法、内存管理、运算符重载、多态、存档、计分排行榜
@@ -3386,6 +3462,7 @@ int main() {
 #include <cstdlib>
 #include <cstdio>
 #include <direct.h>
+#include <fstream>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -3696,21 +3773,20 @@ int main() {
     CHECK(ScoreManager::scoreForSeconds(120) == 10);
     std::cout << "  [14/14] 计分规则（观众连击 + 魔术师计时）测试完成\n";
 
-    // 15) 排行榜：写入、降序、前10截断、重启后读取一致性
+    // 15) 排行榜：写入、降序、持久化（文件保留全部，显示才截前 10）
     {
         const std::string file = "ranking_test.txt";
         std::remove(file.c_str());
         ScoreManager sm(file);
-        // 写入 12 条，验证只保留前 10
+        // 写入 12 条：文件里全部保留，否则被挤出前 10 的玩家会丢累计分
         for (int i = 0; i < 12; ++i) {
             std::ostringstream name;
             name << "P" << i;
             CHECK(sm.addRecord(name.str(), i * 5, "audience"));
         }
         std::vector<RankEntry> entries = sm.loadRanking();
-        CHECK(entries.size() == 10);
+        CHECK(entries.size() == 12);
         CHECK(entries[0].name == "P11" && entries[0].score == 55);  // 最高分
-        CHECK(entries[9].name == "P2" && entries[9].score == 10);   // 第10名
         // 降序校验
         for (size_t i = 1; i < entries.size(); ++i) {
             CHECK(entries[i - 1].score >= entries[i].score);
@@ -3718,10 +3794,10 @@ int main() {
         // 模拟重启：新建实例重新读取
         ScoreManager sm2(file);
         std::vector<RankEntry> again = sm2.loadRanking();
-        CHECK(again.size() == 10 && again[0].score == 55);
+        CHECK(again.size() == 12 && again[0].score == 55);
         std::remove(file.c_str());
     }
-    std::cout << "  [15/15] 排行榜排序/截断/持久化测试完成\n";
+    std::cout << "  [15/15] 排行榜排序/持久化测试完成\n";
 
     // 16) 录制回放：录制三轮 → 保存 → 加载 → 数据一致性 + 回放展示
     {
@@ -4074,6 +4150,58 @@ int main() {
         std::remove("test_rank2.txt");
     }
     std::cout << "  [24/24] 累计分续算与模式隔离测试完成\n";
+
+    // 25) 最快用时持久化 + 前 10 名截断不丢累计
+    {
+        std::remove("test_rank3.txt");
+        ScoreManager sm("test_rank3.txt");
+        CHECK(sm.bestSecondsFor("张三", "magician") == -1.0);  // 无记录
+        CHECK(sm.addRecord("张三", 42, "magician", 18.5));
+        CHECK(sm.bestSecondsFor("张三", "magician") == 18.5);  // 重启可读
+        CHECK(sm.addRecord("张三", 50, "magician", 25.0));     // 更慢：不覆盖最快
+        CHECK(sm.bestSecondsFor("张三", "magician") == 18.5);
+        CHECK(sm.bestScoreFor("张三", "magician") == 50);      // 分数仍然只增
+        CHECK(sm.addRecord("张三", 60, "magician", 12.0));     // 更快：更新
+        CHECK(sm.bestSecondsFor("张三", "magician") == 12.0);
+        CHECK(sm.bestSecondsFor("李四", "magician") == -1.0);  // 换人不继承
+        // 0 秒内完成是合法成绩，不能被当成"没有记录"
+        CHECK(sm.addRecord("脚本", 60, "magician", 0.0));
+        CHECK(sm.bestSecondsFor("脚本", "magician") == 0.0);
+        // 观众模式不记用时（保持三字段，旧数据形态）
+        CHECK(sm.addRecord("王五", 10, "audience", 3.0));
+        CHECK(sm.bestSecondsFor("王五", "audience") == -1.0);
+
+        // 旧格式（三字段）仍可读，用时视为未知
+        {
+            std::ofstream old("test_rank4.txt");
+            old << "RANKING_V1\n旧玩家|33|magician\n";
+            old.close();
+            ScoreManager legacy("test_rank4.txt");
+            CHECK(legacy.bestScoreFor("旧玩家", "magician") == 33);
+            CHECK(legacy.bestSecondsFor("旧玩家", "magician") == -1.0);
+            std::remove("test_rank4.txt");
+        }
+
+        // 超过 10 条时文件保留全部：被挤出显示的玩家下次仍能续算累计
+        for (int i = 1; i <= 12; ++i) {
+            std::ostringstream nm;
+            nm << "p" << i;
+            CHECK(sm.addRecord(nm.str(), i, "audience"));
+        }
+        CHECK(sm.loadRanking().size() == 15);          // 全部入库，不截断
+        CHECK(sm.bestScoreFor("p1", "audience") == 1); // 分数最低也不丢
+        CHECK(sm.bestScoreFor("p12", "audience") == 12);
+        std::ostringstream rank;
+        {
+            std::streambuf* oldBuf = std::cout.rdbuf(rank.rdbuf());
+            sm.printRanking();
+            std::cout.rdbuf(oldBuf);
+        }
+        CHECK(rank.str().find("p6") != std::string::npos);    // 第 10 名还在
+        CHECK(rank.str().find("p5") == std::string::npos);    // 第 11 名起不显示
+        std::remove("test_rank3.txt");
+    }
+    std::cout << "  [25/25] 最快用时持久化与前十截断测试完成\n";
 
     if (g_failures == 0) {
         std::cout << "\n结果：全部通过 ✅\n";
