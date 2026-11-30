@@ -165,17 +165,17 @@ void Game::settleScore(MagicContext& ctx, double elapsedSeconds) {
 }
 
 void Game::showScore() const {
-    std::cout << "  [当前积分] " << scoreState_.score;
+    std::cout << "  [累计积分] " << scoreState_.score;
     if (settings_.gameMode() == GameSettings::MODE_MAGICIAN) {
-        // 魔术师模式不猜牌，correctCount 永远是 0，显示"累计猜中"是误导
-        std::cout << "　完成局数 " << scoreState_.playCount;
+        // 魔术师模式不猜牌，correctCount 永远是 0，显示"猜中"是误导
+        std::cout << "　本场完成 " << scoreState_.playCount << " 局";
         if (bestSeconds_ > 0.0) {
             std::cout << "　最快用时 " << std::fixed << std::setprecision(1)
                       << bestSeconds_ << " 秒";
         }
     } else {
-        std::cout << "　累计猜中 " << scoreState_.correctCount << "/"
-                  << scoreState_.playCount << "　最高连续 "
+        std::cout << "　本场猜中 " << scoreState_.correctCount << "/"
+                  << scoreState_.playCount << "　本场最高连续 "
                   << scoreState_.bestStreak;
     }
     std::cout << "\n";
@@ -283,6 +283,11 @@ void Game::newGame() {    std::cout << "\n请输入玩家名称: ";
     std::cout << "游戏模式：(1=观众模式 2=魔术师练习模式): ";
     settings_.setGameMode(readInt(1, 2) - 1);
 
+    // 累计分口径：接着这个玩家在该模式下的历史累计继续加，而不是每局从 0 起
+    scoreState_.score = scoreManager_.bestScoreFor(
+        playerName_, (settings_.gameMode() == GameSettings::MODE_MAGICIAN)
+                         ? "magician" : "audience");
+
     std::cout << "发牌动画？(1=开 0=关): ";
     settings_.setAnimate(readInt(0, 1) == 1);
 
@@ -337,7 +342,12 @@ void Game::continueGame() {
     // 存档里的模式/牌面必须一起恢复：否则观众模式的存档会被按魔术师模式计时计分
     settings_.setGameMode(data.gameMode);
     settings_.setFaceMode(data.faceMode);
-    scoreState_.score = data.score;   // 继续游戏时累计积分接着算，不清零
+    // 累计分：取"存档里的分数"与"排行榜已记录的累计"中较大者，
+    // 避免用旧存档覆盖掉之后刷出来的更高累计
+    const int recorded = scoreManager_.bestScoreFor(
+        data.playerName, (data.gameMode == GameSettings::MODE_MAGICIAN)
+                             ? "magician" : "audience");
+    scoreState_.score = (data.score > recorded) ? data.score : recorded;
 
     // 与 newGame 共用同一份设置映射，只有存档独有的三项在这里补
     MagicContext ctx = assembleContext();

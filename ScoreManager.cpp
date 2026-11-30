@@ -89,8 +89,21 @@ bool ScoreManager::addRecord(const std::string& name, int score,
     }
 }
 
-std::vector<RankEntry> ScoreManager::loadRanking() const {
-    std::vector<RankEntry> entries;
+int ScoreManager::bestScoreFor(const std::string& name,
+                               const std::string& mode) const {
+    const std::string nm = sanitizeRankName(name);
+    std::vector<RankEntry> entries = loadRanking();
+    int best = 0;
+    for (size_t i = 0; i < entries.size(); ++i) {
+        if (entries[i].name == nm && entries[i].mode == mode &&
+            entries[i].score > best) {
+            best = entries[i].score;
+        }
+    }
+    return best;
+}
+
+std::vector<RankEntry> ScoreManager::loadRanking() const {    std::vector<RankEntry> entries;
     try {
         std::ifstream in(rankingFile_.c_str());
         if (!in) return entries;
@@ -131,10 +144,10 @@ void ScoreManager::printRanking() const {
         return;
     }
     std::cout << "  " << std::left << std::setw(6) << "名次"
-              << std::setw(20) << "玩家" << std::setw(10) << "分数" << "模式\n";
+              << std::setw(20) << "玩家" << std::setw(10) << "累计分" << "模式\n";
     std::cout << "  ------------------------------------------------\n";
     // 排序后第一条即历史最高分，单独标出
-    std::cout << "  历史最高分：" << entries[0].score << "（"
+    std::cout << "  历史最高累计：" << entries[0].score << "（"
               << entries[0].name << "）\n\n";
     for (size_t i = 0; i < entries.size(); ++i) {
         std::cout << "  " << std::left << std::setw(6) << (i + 1)

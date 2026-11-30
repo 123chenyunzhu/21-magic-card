@@ -686,6 +686,25 @@ int main() {
     }
     std::cout << "  [23/23] Prompt 三种结局与非法输入重问测试完成\n";
 
+    // 24) 累计分口径：跨局续算取历史累计，模式互不影响
+    {
+        std::remove("test_rank2.txt");
+        ScoreManager sm("test_rank2.txt");
+        CHECK(sm.bestScoreFor("张三", "audience") == 0);   // 新玩家从 0 起
+        CHECK(sm.addRecord("张三", 30, "audience"));
+        CHECK(sm.addRecord("张三", 55, "magician"));
+        CHECK(sm.bestScoreFor("张三", "audience") == 30);
+        CHECK(sm.bestScoreFor("张三", "magician") == 55);
+        CHECK(sm.bestScoreFor("李四", "audience") == 0);   // 换人不继承
+
+        // 续算：30 + 10 = 40 写回，累计只增不减
+        CHECK(sm.addRecord("张三", 40, "audience"));
+        CHECK(sm.bestScoreFor("张三", "audience") == 40);
+        CHECK(sm.bestScoreFor("张三", "magician") == 55);  // 另一模式不动
+        std::remove("test_rank2.txt");
+    }
+    std::cout << "  [24/24] 累计分续算与模式隔离测试完成\n";
+
     if (g_failures == 0) {
         std::cout << "\n结果：全部通过 ✅\n";
         return 0;

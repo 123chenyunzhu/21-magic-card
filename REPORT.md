@@ -49,8 +49,8 @@
 | 存档系统 | 保存玩家、牌堆、魔术类型、轮数、进度（含迫牌目标牌号）；多玩家独立存档；暂停 P / 恢复 R / 保存 S（每轮均可暂停） |
 | 多态设计 | `MagicTrick` 抽象基类 + `ClassicTrick` / `ForcedCardTrick` 派生类，基类指针调度 |
 | 参数设置 | 15/21/27 张牌规模选择，数字牌/扑克牌两种牌面，隐藏牌面模式，动画/颜色/音效开关 |
-| 计分系统 | 观众模式（+10/-5，连续猜中统计）、魔术师模式（按用时计分） |
-| 排行榜 | 保存姓名与分数，自动排序，显示前 10 名，持久化 |
+| 计分系统 | 口径为**累计分**：观众模式（+10/-5，连续猜中统计）、魔术师模式（按用时计分），同一玩家同一模式的分数跨局、跨会话续算 |
+| 排行榜 | 按累计分保存姓名与分数，自动排序，显示前 10 名，持久化，顶部标出历史最高累计 |
 | 控制台美化 | 花色颜色、发牌逐张动画、揭晓提示、`PlaySound` 播放的 WAV 音效（首次运行自动合成 `sounds/`） |
 | 异常处理 | `bad_alloc`、`ios_base::failure`、非法输入、损坏存档友好提示 |
 | 拓展功能 | 魔术过程录制与回放 |
@@ -79,7 +79,7 @@
 | `CardCodec` | 牌的文本编解码：`.sav` 与 `.rpl` 共用一套语法与校验，只差分隔符 |
 | `SafeFileName` | 玩家名 ↔ 文件名的唯一实现：按字节百分号编码，中文名不会互相覆盖 |
 | `GameSettings` | 参数设置：牌堆规模合法性、目标位纯函数 |
-| `ScoreManager` | 计分规则与排行榜持久化 |
+| `ScoreManager` | 计分规则与排行榜持久化；`bestScoreFor` 提供"该玩家该模式的历史累计分"，供开局续算 |
 | `ConsoleUtil` | 控制台美化：花色颜色、动画、延时、高亮、音效 |
 | `TableView` | 三列牌面渲染：魔术进行中与回放共用，支持隐藏牌面/着色/动画 |
 | `RoundLoop` | 三轮回合骨架：发牌 → 显示 → 取列 → 收牌 → 录音 → 音效 → 提示 |
@@ -192,7 +192,7 @@ p* = m + floor(p* / 3)
 
 ## 7. 测试结果
 
-自动化测试程序 `test_algorithm.exe` 共 **23 组测试全部通过**：
+自动化测试程序 `test_algorithm.exe` 共 **24 组测试全部通过**：
 
 | 编号 | 测试内容 |
 |---|---|
@@ -219,6 +219,7 @@ p* = m + floor(p* / 3)
 | 21 | `CardCodec` 两种方言往返一致；越界、非数字、尾随字符、半截牌堆一律拒绝 |
 | 22 | `SafeFileName` 中文名编码唯一且可还原，回放列表显示可读名字 |
 | 23 | `Prompt` 三种结局可区分（值 / P / 输入结束），非法与越界输入重问 |
+| 24 | 累计分续算：`bestScoreFor` 取同玩家同模式历史最大分，模式互不影响，新玩家从 0 起 |
 
 ### 7.1 与任务书"第四部分：测试说明"逐条对应
 
@@ -231,13 +232,14 @@ p* = m + floor(p* / 3)
 | 多玩家存档 | 测试 10、19（按玩家名分档、百分号编码，中文名不会互相覆盖） |
 | 暂停与恢复 | 端到端暂停菜单：R 恢复、V 查看当前牌堆、S 存档；旧档缺目标牌时回退第 1 轮 |
 | 运算符重载 | 测试 4、8（`<<` `>>` `+` `*` `+=` `==`） |
-| 排行榜 | 测试 15、20（排序、截断前 10、重启可读、历史最高分、同名取最高） |
+| 排行榜 | 测试 15、20、24（排序、截断前 10、重启可读、历史最高累计、同名取最高、跨局续算） |
 | 异常处理 | 代码路径：`bad_alloc`、`ios_base::failure`、损坏存档与非法规模的友好提示 |
 
 ### 7.2 端到端冒烟测试覆盖
 - 三种规模魔术流程正确（15→第 8 位、21→第 11 位、27→第 14 位）
 - 观众模式猜中 +10、魔术师模式计时计分
-- 排行榜降序显示、重启可读、顶部显示历史最高分
+- 排行榜降序显示、重启可读、顶部显示历史最高累计
+- 累计分跨会话续算：同一玩家同一模式连跑两局，`ranking.txt` 从 `|10|` 变为 `|20|`，第二局开局即显示"累计积分 20"
 - 存档保存与读档继续（经典/迫牌均验证）
 - 迫牌中途按 P 暂停并保存 → 从第 3 轮恢复 → 揭晓牌与第一轮锁定的牌一致
 - 暂停菜单按 V 查看当前牌堆、按 R 恢复后继续当前轮
@@ -258,6 +260,7 @@ p* = m + floor(p* / 3)
 | 牌的文本语法两套：`.sav` 空格逐行、`.rpl` 逗号分号，各写一份校验 | `CardCodec` 一套语法与校验，差异降级为两个分隔符 adapter |
 | 玩家名 → 文件名两套（存档、回放），中文名都退化成下划线 | `SafeFileName` 一处百分号编码，两个调用方共用 |
 | "暂停"被编码成 `0` / `false` / `-1` 三种返回值，输入结束被当成暂停 | `Answer` 三结局 + `Prompt` 唯一入口；`Deck::operator>>` 退化为 adapter |
+| "读回历史累计"要在新建局、读档两处各解析一遍排行榜文件 | `ScoreManager::bestScoreFor(name, mode)` 一个接口，两处调用方共用；排行榜文本格式留在 `ScoreManager` 内部 |
 | 每处提问各写一遍"读一行、去空白、认 P" | 五处调用点共用 `Prompt`，删掉 3 份本地助手 |
 
 重构前后磁盘格式逐字节不变：测试 10（存档往返）、16（回放往返）未改一行断言仍全部通过。
@@ -273,6 +276,8 @@ p* = m + floor(p* / 3)
 | 排行榜同名刷榜 | 同一玩家每局各占一条，多打几局就把 TOP 10 挤满 | 同名同模式只保留最高分（测试 20 锁定） |
 | 音效依赖工作目录 | 从别的目录启动 exe 时 `sounds/` 相对路径失效，静音 | 用 `GetModuleFileNameA` 定位 exe 同级 `sounds/`，不可写再退回当前目录 |
 | 缺"魔术开始"提示动画 | 任务书要求开始 / 整理 / 揭晓三种动画，实际只有后两种 | `RoundLoop::run` 首轮在真实控制台播放 `[魔术开始]` 提示 |
+| "累计分"名不副实 | 每局开局 `scoreState_` 归零，跨会话累计被打回 0，再被"同名取最高"挡住，同一玩家后续会话几乎不可能刷新 | 开局按 `bestScoreFor(name, mode)` 读回历史累计作为起点；读档取"存档分 / 历史累计"较大者（测试 24 锁定） |
+| 统计文案与口径不符 | 分数已改为累计，旁边仍写"累计猜中 x/y"，而计数其实是本场的 | 改为"本场猜中 / 本场最高连续 / 本场完成局数"，累计只用于分数 |
 
 ---
 
@@ -2053,7 +2058,7 @@ int GameSettings::targetIndexFor(int n) {
 }
 ```
 
-#### ScoreManager.h（50 行）
+#### ScoreManager.h（54 行）
 
 ```cpp
 #ifndef SCOREMANAGER_H
@@ -2100,15 +2105,19 @@ public:
     static int scoreForSeconds(double seconds);
 
     // —— 排行榜持久化 ——
+    // 口径是"累计分"：同一玩家同一模式只保留一条，分数只增不减
     bool addRecord(const std::string& name, int score, const std::string& mode);
     std::vector<RankEntry> loadRanking() const;   // 已按分数降序，最多 10 条
     void printRanking() const;                    // 控制台输出前 10 名
+
+    // 该玩家在该模式下的历史累计分（没有记录返回 0），用于跨局、跨会话续算
+    int bestScoreFor(const std::string& name, const std::string& mode) const;
 };
 
 #endif // SCOREMANAGER_H
 ```
 
-#### ScoreManager.cpp（145 行）
+#### ScoreManager.cpp（158 行）
 
 ```cpp
 #include "ScoreManager.h"
@@ -2202,8 +2211,21 @@ bool ScoreManager::addRecord(const std::string& name, int score,
     }
 }
 
-std::vector<RankEntry> ScoreManager::loadRanking() const {
-    std::vector<RankEntry> entries;
+int ScoreManager::bestScoreFor(const std::string& name,
+                               const std::string& mode) const {
+    const std::string nm = sanitizeRankName(name);
+    std::vector<RankEntry> entries = loadRanking();
+    int best = 0;
+    for (size_t i = 0; i < entries.size(); ++i) {
+        if (entries[i].name == nm && entries[i].mode == mode &&
+            entries[i].score > best) {
+            best = entries[i].score;
+        }
+    }
+    return best;
+}
+
+std::vector<RankEntry> ScoreManager::loadRanking() const {    std::vector<RankEntry> entries;
     try {
         std::ifstream in(rankingFile_.c_str());
         if (!in) return entries;
@@ -2244,10 +2266,10 @@ void ScoreManager::printRanking() const {
         return;
     }
     std::cout << "  " << std::left << std::setw(6) << "名次"
-              << std::setw(20) << "玩家" << std::setw(10) << "分数" << "模式\n";
+              << std::setw(20) << "玩家" << std::setw(10) << "累计分" << "模式\n";
     std::cout << "  ------------------------------------------------\n";
     // 排序后第一条即历史最高分，单独标出
-    std::cout << "  历史最高分：" << entries[0].score << "（"
+    std::cout << "  历史最高累计：" << entries[0].score << "（"
               << entries[0].name << "）\n\n";
     for (size_t i = 0; i < entries.size(); ++i) {
         std::cout << "  " << std::left << std::setw(6) << (i + 1)
@@ -2893,7 +2915,7 @@ public:
 #endif // GAME_H
 ```
 
-#### Game.cpp（411 行）
+#### Game.cpp（421 行）
 
 ```cpp
 #include "Game.h"
@@ -3063,17 +3085,17 @@ void Game::settleScore(MagicContext& ctx, double elapsedSeconds) {
 }
 
 void Game::showScore() const {
-    std::cout << "  [当前积分] " << scoreState_.score;
+    std::cout << "  [累计积分] " << scoreState_.score;
     if (settings_.gameMode() == GameSettings::MODE_MAGICIAN) {
-        // 魔术师模式不猜牌，correctCount 永远是 0，显示"累计猜中"是误导
-        std::cout << "　完成局数 " << scoreState_.playCount;
+        // 魔术师模式不猜牌，correctCount 永远是 0，显示"猜中"是误导
+        std::cout << "　本场完成 " << scoreState_.playCount << " 局";
         if (bestSeconds_ > 0.0) {
             std::cout << "　最快用时 " << std::fixed << std::setprecision(1)
                       << bestSeconds_ << " 秒";
         }
     } else {
-        std::cout << "　累计猜中 " << scoreState_.correctCount << "/"
-                  << scoreState_.playCount << "　最高连续 "
+        std::cout << "　本场猜中 " << scoreState_.correctCount << "/"
+                  << scoreState_.playCount << "　本场最高连续 "
                   << scoreState_.bestStreak;
     }
     std::cout << "\n";
@@ -3181,6 +3203,11 @@ void Game::newGame() {    std::cout << "\n请输入玩家名称: ";
     std::cout << "游戏模式：(1=观众模式 2=魔术师练习模式): ";
     settings_.setGameMode(readInt(1, 2) - 1);
 
+    // 累计分口径：接着这个玩家在该模式下的历史累计继续加，而不是每局从 0 起
+    scoreState_.score = scoreManager_.bestScoreFor(
+        playerName_, (settings_.gameMode() == GameSettings::MODE_MAGICIAN)
+                         ? "magician" : "audience");
+
     std::cout << "发牌动画？(1=开 0=关): ";
     settings_.setAnimate(readInt(0, 1) == 1);
 
@@ -3235,7 +3262,12 @@ void Game::continueGame() {
     // 存档里的模式/牌面必须一起恢复：否则观众模式的存档会被按魔术师模式计时计分
     settings_.setGameMode(data.gameMode);
     settings_.setFaceMode(data.faceMode);
-    scoreState_.score = data.score;   // 继续游戏时累计积分接着算，不清零
+    // 累计分：取"存档里的分数"与"排行榜已记录的累计"中较大者，
+    // 避免用旧存档覆盖掉之后刷出来的更高累计
+    const int recorded = scoreManager_.bestScoreFor(
+        data.playerName, (data.gameMode == GameSettings::MODE_MAGICIAN)
+                             ? "magician" : "audience");
+    scoreState_.score = (data.score > recorded) ? data.score : recorded;
 
     // 与 newGame 共用同一份设置映射，只有存档独有的三项在这里补
     MagicContext ctx = assembleContext();
@@ -3333,7 +3365,7 @@ int main() {
 
 ### A.5 自动化测试（test_algorithm.cpp）
 
-#### test_algorithm.cpp（695 行）
+#### test_algorithm.cpp（714 行）
 
 ```cpp
 // 阶段一/二/三自动化测试：三轮算法、内存管理、运算符重载、多态、存档、计分排行榜
@@ -4024,6 +4056,25 @@ int main() {
     }
     std::cout << "  [23/23] Prompt 三种结局与非法输入重问测试完成\n";
 
+    // 24) 累计分口径：跨局续算取历史累计，模式互不影响
+    {
+        std::remove("test_rank2.txt");
+        ScoreManager sm("test_rank2.txt");
+        CHECK(sm.bestScoreFor("张三", "audience") == 0);   // 新玩家从 0 起
+        CHECK(sm.addRecord("张三", 30, "audience"));
+        CHECK(sm.addRecord("张三", 55, "magician"));
+        CHECK(sm.bestScoreFor("张三", "audience") == 30);
+        CHECK(sm.bestScoreFor("张三", "magician") == 55);
+        CHECK(sm.bestScoreFor("李四", "audience") == 0);   // 换人不继承
+
+        // 续算：30 + 10 = 40 写回，累计只增不减
+        CHECK(sm.addRecord("张三", 40, "audience"));
+        CHECK(sm.bestScoreFor("张三", "audience") == 40);
+        CHECK(sm.bestScoreFor("张三", "magician") == 55);  // 另一模式不动
+        std::remove("test_rank2.txt");
+    }
+    std::cout << "  [24/24] 累计分续算与模式隔离测试完成\n";
+
     if (g_failures == 0) {
         std::cout << "\n结果：全部通过 ✅\n";
         return 0;
@@ -4032,4 +4083,3 @@ int main() {
     return 1;
 }
 ```
-

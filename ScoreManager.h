@@ -42,9 +42,13 @@ public:
     static int scoreForSeconds(double seconds);
 
     // —— 排行榜持久化 ——
+    // 口径是"累计分"：同一玩家同一模式只保留一条，分数只增不减
     bool addRecord(const std::string& name, int score, const std::string& mode);
     std::vector<RankEntry> loadRanking() const;   // 已按分数降序，最多 10 条
     void printRanking() const;                    // 控制台输出前 10 名
+
+    // 该玩家在该模式下的历史累计分（没有记录返回 0），用于跨局、跨会话续算
+    int bestScoreFor(const std::string& name, const std::string& mode) const;
 };
 
 #endif // SCOREMANAGER_H
